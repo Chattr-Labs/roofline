@@ -288,6 +288,16 @@ services:
 - Run a two-day spike early (in parallel with milestone 2) to learn how much shimming is required. Portability fixes found on the way are good first pull requests to WLED.
 - The effect grid's small animated strips use the same module with a short virtual strip.
 
+**As built (2026-11-28, `packages/fx-wasm`).** `dolevbs/wledStudio` no longer exists, so the approach was worked out from scratch:
+
+- WLED v16.0.1 is a shallow submodule, compiled unmodified. WLED's real `wled.h` is used; missing platform headers are tiny stubs in `shim/`, and `shim/preinclude.h` (force-included) skips networking-only headers by pre-defining their include guards. Build flags mirror the firmware: `ARDUINO_ARCH_ESP32`, `ESP32` and WLED's common `WLED_PS_DONT_REPLACE_FX`.
+- Compiled sources: `FX.cpp`, `FX_fcn.cpp`, `FX_2Dfcn.cpp`, `FXparticleSystem.cpp`, `colors.cpp`, `palettes.cpp`, `wled_math.cpp`, `util.cpp`, `fontmanager.cpp`, `fastled_slim`, TimeLib. `src/glue.cpp` defines the globals WLED expects, a capture `Bus` in place of the LED driver, an in-memory filesystem so WLED's own loader reads custom palettes, and the C API.
+- Interface as planned: `createFxEngine(ledCount)`, `setState()` takes the look compiler's `/json/state` payload, `tick(ms)` returns RGB bytes, plus `effects()` (metadata from the compiled firmware) and `setCustomPalettes()`.
+- Fidelity check: effect names and slider metadata match the controller's `/json/eff` and `/json/fxdata` exactly, except Image (needs WLED's GIF decoder) and Temperature (registered by a usermod). A test checks every effect produces light.
+- Traps found on the way: WLED fills its gamma tables at boot (`calcGammaTable(2.8)`; without it `gamma8inv` is all zeros and some effects are black); a segment's RGB capability is cached and must be refreshed before `setColor()` accepts non-black secondary colors; `setPalette()` ignores a palette that does not exist yet, so segments must be re-sent after palettes load; `constrain()` must return by value (a `decltype` of the conditional returns a dangling reference); ESP32's `size_t` is `unsigned int`, so WLED mixes the two in `min()`/`max()`.
+- WLED allows 32 segments, so the web app shares one strip between all previews on screen (`apps/web/src/lib/fxPreview.ts`) and pages the effect grids. Gamma correction is off in the preview: screens apply their own.
+- Build: `pnpm build:fx` (local `emcc` or the Emscripten 7.0.1 image pinned by digest); about 250 KB of wasm, 110 KB gzipped. The mock controller animates with it too, when built.
+
 ## 13. Milestones
 
 Each milestone ends in something the owner can see and use.
