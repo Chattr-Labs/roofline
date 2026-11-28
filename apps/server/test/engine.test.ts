@@ -227,3 +227,18 @@ describe('camera scan, end to end through DDP and the mock camera', () => {
     await until(() => t.mock!.posts.length > 0 && t.mockState().seg.length === 2, 3000);
   }, 30000);
 });
+
+describe('cross-site protection', () => {
+  it('refuses writes from another origin', async () => {
+    const r = await fetch(`${t.base}/api/power`, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain', origin: 'https://evil.example' },
+      body: '{"on":true}',
+    });
+    expect(r.status).toBe(403);
+  });
+  it('allows same-origin writes', async () => {
+    const r = await fetch(`${t.base}/api/follow`, { method: 'POST', headers: { origin: t.base } });
+    expect(r.status).toBe(200);
+  });
+});

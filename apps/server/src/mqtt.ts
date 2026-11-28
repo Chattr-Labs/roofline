@@ -26,6 +26,16 @@ export interface MqttBridge {
   close(): Promise<void>;
 }
 
+/** Broker URL without credentials, for logs. */
+export function redactUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.protocol}//${u.host}`;
+  } catch {
+    return '(invalid MQTT URL)';
+  }
+}
+
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'x';
 
 export function selectOptions(engine: Engine): Array<{ label: string; target: TargetRef }> {
@@ -198,7 +208,7 @@ export function startMqttBridge(opts: MqttBridgeOptions): MqttBridge {
   }
 
   client.on('connect', () => {
-    log.info(`MQTT connected to ${opts.url}`);
+    log.info(`MQTT connected to ${redactUrl(opts.url)}`);
     pub(avail, 'online');
     client.subscribe([`${base}/+/set`, `${base}/roofline/+/set`, `${base}/trigger/+/set`, `${disc}/status`]);
     publishAll(true);

@@ -11,7 +11,7 @@ import {
   makeRand,
   renderLit,
   sampleHousePositions,
-  samplePalette,
+  simulateSegment,
   SLOT_PALETTES,
   type PaletteStop,
   type RGB,
@@ -139,38 +139,22 @@ export async function startMockWled(opts: MockOptions = {}): Promise<MockWled> {
       if (!s.on || s.stop <= s.start) continue;
       const col = ((s.col as number[][]) ?? []).map((c) => [c[0] ?? 0, c[1] ?? 0, c[2] ?? 0]) as RGB[];
       while (col.length < 3) col.push([0, 0, 0]);
-      const fx = Number(s.fx ?? 0);
-      const sx = Number(s.sx ?? 128);
-      const ix = Number(s.ix ?? 128);
-      const stops = paletteStops(Number(s.pal ?? 0), col);
-      const bri = master * (Number(s.bri ?? 255) / 255);
-      const len = s.stop - s.start;
-      const speed = 0.05 + (sx / 255) * 1.5;
-      for (let k = 0; k < len; k++) {
-        const i = s.rev ? s.stop - 1 - k : s.start + k;
-        let c: RGB;
-        let lvl = 1;
-        if (fx === 0) c = col[0];
-        else if (fx === 1) c = Math.floor(t * (1 + speed * 4)) % 2 ? col[0] : col[1];
-        else if (fx === 2) {
-          c = col[0];
-          lvl = 0.15 + 0.85 * (0.5 + 0.5 * Math.sin(t * speed * 3));
-        } else if (fx === 17 || fx === 20 || fx === 80 || fx === 74 || fx === 87) {
-          // twinkle / sparkle family
-          const phase = Math.sin(k * 12.9898 + Math.floor(t * (1 + speed * 3) + k * 0.37) * 78.233) * 43758.5453;
-          const r = phase - Math.floor(phase);
-          c = r < ix / 400 ? samplePalette(stops, (k * 37) % 256) : fx === 20 ? col[1] : [0, 0, 0];
-          if (fx !== 20 && c[0] + c[1] + c[2] === 0) c = [Math.round(col[1][0]), Math.round(col[1][1]), Math.round(col[1][2])];
-        } else {
-          // chase / flow style: palette scrolling along the strip
-          const width = 4 + Math.round((ix / 255) * 28);
-          const pos = ((k / width) * 64 + t * speed * 80) % 256;
-          c = samplePalette(stops, pos);
-        }
-        out[i * 3] = Math.round(c[0] * bri * lvl);
-        out[i * 3 + 1] = Math.round(c[1] * bri * lvl);
-        out[i * 3 + 2] = Math.round(c[2] * bri * lvl);
-      }
+      simulateSegment(
+        {
+          fx: Number(s.fx ?? 0),
+          sx: Number(s.sx ?? 128),
+          ix: Number(s.ix ?? 128),
+          colors: col,
+          stops: paletteStops(Number(s.pal ?? 0), col),
+          bri: master * (Number(s.bri ?? 255) / 255),
+          on: true,
+          rev: !!s.rev,
+        },
+        s.stop - s.start,
+        t,
+        out,
+        s.start,
+      );
     }
     return out;
   }

@@ -23,6 +23,8 @@ import type { Engine } from './engine.ts';
 import { releaseSlot } from './palette-sync.ts';
 
 export interface RouteOptions {
+  /** If set, only these Host header values are served (defends against DNS rebinding). */
+  allowedHosts?: string[];
   engine: Engine;
   dataDir: string;
   /** Mock controller base URL, for the fake camera. */
@@ -96,6 +98,25 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
   });
 
   const ok = async (reply: FastifyReply) => reply.send(engine.snapshot());
+
+  // Browsers send Origin on cross-site requests. Refuse writes and WebSockets from other sites,
+  // so a web page someone visits cannot drive the lights.
+  const sameOrigin = (origin: string | undefined, host: string | undefined) => {
+    if (!origin) return true;
+    try {
+      return new URL(origin).host === host;
+    } catch {
+      return false;
+    }
+  };
+  const hostAllowed = (host: string | undefined) =>
+    !opts.allowedHosts?.length || (!!host && opts.allowedHosts.includes(host.replace(/:\d+$/, '')));
+  app.addHook('onRequest', async (req, reply) => {
+    if (!hostAllowed(req.headers.host)) return reply.status(421).send({ error: 'Unknown host' });
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !sameOrigin(req.headers.origin, req.headers.host)) {
+      return reply.status(403).send({ error: 'Cross-origin request refused' });
+    }
+  });
 
   // ---------- read ----------
 
@@ -463,6 +484,11 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
   });
   app.server.on('upgrade', (req, socket, head) => {
     if (!req.url?.startsWith('/api/ws')) return;
+    if (!hostAllowed(req.headers.host) || !sameOrigin(req.headers.origin, req.headers.host)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+      socket.destroy();
+      return;
+    }
     wss.handleUpgrade(req, socket, head, (ws) => {
       clients.add(ws);
       send(ws, { type: 'snapshot', snapshot: engine.snapshot() });

@@ -21,6 +21,8 @@ export interface AppConfig {
   wledDdpPort?: number;
   mqttUrl?: string;
   mqttPrefix?: string;
+  /** Host names the server answers to (comma-separated ALLOWED_HOSTS). Empty = any. */
+  allowedHosts?: string[];
   logLevel?: string;
   /** Seed sample looks/palettes/schedule when the database is empty. */
   seed?: boolean;
@@ -38,6 +40,7 @@ export function configFromEnv(env = process.env): AppConfig {
     wledDdpPort: env.WLED_DDP_PORT ? Number(env.WLED_DDP_PORT) : undefined,
     mqttUrl: env.MQTT_URL || undefined,
     mqttPrefix: env.MQTT_PREFIX || undefined,
+    allowedHosts: env.ALLOWED_HOSTS ? env.ALLOWED_HOSTS.split(',').map((h) => h.trim()).filter(Boolean) : undefined,
     logLevel: env.LOG_LEVEL ?? 'info',
     seed: env.SEED !== '0',
     applyOnStart: env.APPLY_ON_START !== '0',
@@ -63,7 +66,7 @@ export async function buildApp(cfg: AppConfig) {
   const engine = new Engine({ db, client, log, mock: !!mock, applyOnStart: cfg.applyOnStart });
 
   const app = Fastify({ logger: false, bodyLimit: 4 * 1024 * 1024 });
-  registerRoutes(app, { engine, dataDir: cfg.dataDir, mockUrl: mock ? `http://${host}` : null });
+  registerRoutes(app, { engine, dataDir: cfg.dataDir, mockUrl: mock ? `http://${host}` : null, allowedHosts: cfg.allowedHosts });
 
   const here = fileURLToPath(new URL('.', import.meta.url));
   const webDist = cfg.webDist ?? resolve(here, '../../web/dist');

@@ -158,9 +158,10 @@ export class WledClient extends EventEmitter<WledClientEvents> {
       if (isBinary) {
         const b = data as Buffer;
         // Live stream: 'L', version, [w, h for 2D], then RGB triples.
-        if (b[0] === 76) {
-          const header = b[1] === 2 ? 4 : 2;
-          this.emit('live', new Uint8Array(b.buffer, b.byteOffset + header, b.length - header));
+        const header = b[1] === 2 ? 4 : 2;
+        if (b.length > header && b[0] === 76) {
+          const n = Math.floor((b.length - header) / 3) * 3;
+          this.emit('live', new Uint8Array(b.buffer, b.byteOffset + header, n));
         }
         return;
       }
