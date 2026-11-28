@@ -14,5 +14,7 @@ services:
       TZ: America/New_York
       LATITUDE: "0.0"
       LONGITUDE: "0.0"
-      # ALLOWED_HOSTS: roofline.example.ts.net,192.168.x.y
+      # Without ALLOWED_HOSTS, Roofline answers to IP addresses, this machine's name and
+      # .local / .lan / .ts.net names only. List any other name you use to reach it:
+      # ALLOWED_HOSTS: roofline.example.com
       LOG_LEVEL: info

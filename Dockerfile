@@ -26,6 +26,7 @@ COPY packages/shared/src packages/shared/src
 COPY packages/mock-wled/src packages/mock-wled/src
 COPY packages/mock-wled/fixtures packages/mock-wled/fixtures
 COPY --from=build /app/apps/web/dist apps/web/dist
+RUN mkdir -p /data && chown node:node /data
 VOLUME /data
 EXPOSE 8080
 USER node

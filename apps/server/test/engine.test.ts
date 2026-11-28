@@ -242,3 +242,11 @@ describe('cross-site protection', () => {
     expect(r.status).toBe(200);
   });
 });
+
+describe('default host allowlist', async () => {
+  const { defaultHostAllowed } = await import('../src/routes.ts');
+  it('accepts IPs and local names, refuses public domains', () => {
+    for (const ok of ['192.168.1.20', '::1', 'localhost', 'roofline.local', 'box.taile1234.ts.net', 'nas']) expect(defaultHostAllowed(ok), ok).toBe(true);
+    for (const bad of ['evil.example.com', 'rebind.attacker.net']) expect(defaultHostAllowed(bad), bad).toBe(false);
+  });
+});

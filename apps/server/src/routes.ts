@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { isIP } from 'node:net';
+import { hostname } from 'node:os';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
   normalizeStops,
@@ -109,8 +111,12 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
       return false;
     }
   };
-  const hostAllowed = (host: string | undefined) =>
-    !opts.allowedHosts?.length || (!!host && opts.allowedHosts.includes(host.replace(/:\d+$/, '')));
+  const hostAllowed = (host: string | undefined) => {
+    if (!host) return false;
+    const name = host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
+    if (opts.allowedHosts?.length) return opts.allowedHosts.map((h) => h.toLowerCase()).includes(name);
+    return defaultHostAllowed(name);
+  };
   app.addHook('onRequest', async (req, reply) => {
     if (!hostAllowed(req.headers.host)) return reply.status(421).send({ error: 'Unknown host' });
     if (req.method !== 'GET' && req.method !== 'HEAD' && !sameOrigin(req.headers.origin, req.headers.host)) {
@@ -509,6 +515,17 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
       });
     });
   });
+}
+
+/**
+ * Without ALLOWED_HOSTS: IP addresses, localhost, this machine's name and local network names
+ * (.local, .lan, .home.arpa, Tailscale .ts.net). A DNS-rebinding attacker's domain is refused.
+ */
+export function defaultHostAllowed(name: string): boolean {
+  if (isIP(name)) return true;
+  const me = hostname().toLowerCase();
+  if (name === 'localhost' || name === me || name === me.split('.')[0]) return true;
+  return /\.(local|lan|home\.arpa|ts\.net|localhost)$/.test(name) || !name.includes('.');
 }
 
 function isTimeZone(tz: string) {
