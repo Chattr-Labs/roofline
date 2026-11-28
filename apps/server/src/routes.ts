@@ -5,6 +5,7 @@ import { isIP } from 'node:net';
 import { hostname } from 'node:os';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
+  isValidMatch,
   normalizeStops,
   resolveLookSegment,
   type BuiltinPalette,
@@ -90,6 +91,8 @@ function cleanSegment(raw: unknown): SegmentLook {
 export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
   const { engine, dataDir } = opts;
   const db = engine.db;
+  const targetExists = (t: TargetRef) =>
+    t.kind === 'look' ? db.listLooks().some((l) => l.id === t.id) : db.listPlaylists().some((p) => p.id === t.id);
   const photosDir = join(dataDir, 'photos');
   mkdirSync(photosDir, { recursive: true });
 
@@ -145,6 +148,7 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
   app.post('/api/show', async (req, reply) => {
     const body = req.body as { target?: unknown; rooflineIds?: unknown };
     if (!isTarget(body.target)) throw new HttpError(400, 'target is required');
+    if (!targetExists(body.target)) throw new HttpError(404, 'That look or playlist does not exist');
     const ids = Array.isArray(body.rooflineIds) ? body.rooflineIds.filter((x): x is string => typeof x === 'string') : undefined;
     await engine.show(body.target, ids);
     return ok(reply);
@@ -167,7 +171,9 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
   });
   app.post('/api/trigger', async (req, reply) => {
     const b = req.body as { name?: string; on?: boolean };
-    await engine.setTrigger(str(b.name, 'name', 60), !!b.on);
+    const name = str(b.name, 'name', 40);
+    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) throw new HttpError(400, 'Trigger names use lower case letters, digits and dashes');
+    await engine.setTrigger(name, !!b.on);
     return ok(reply);
   });
 
@@ -299,7 +305,8 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
     const b = req.body as Partial<ScheduleRule>;
     if (!isTarget(b.target)) throw new HttpError(400, 'target is required');
     const m = b.match;
-    if (!m || !['range', 'holiday-range', 'trigger', 'always'].includes(m.kind)) throw new HttpError(400, 'match is required');
+    if (!isValidMatch(m)) throw new HttpError(400, 'The dates are not valid (months 1-12, days 1-31, trigger names in lower case letters, digits and dashes)');
+    if (!targetExists(b.target)) throw new HttpError(400, 'That look or playlist does not exist');
     const rules = db.listRules();
     const rule: ScheduleRule = {
       id: typeof b.id === 'string' && b.id ? b.id : db.newId(),
@@ -332,7 +339,7 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
   app.put('/api/settings', async (req, reply) => {
     const b = req.body as Partial<Settings>;
     const s = db.getSettings();
-    const hm = (v: unknown, d: string) => (typeof v === 'string' && /^\d{1,2}:\d{2}$/.test(v) ? v : d);
+    const hm = (v: unknown, d: string) => (typeof v === 'string' && /^([01]?\d|2[0-3]):[0-5]\d$/.test(v) ? v : d);
     const next: Settings = {
       ...s,
       onTime:
@@ -342,12 +349,19 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
             ? { kind: 'sunset', offsetMinutes: num(b.onTime.offsetMinutes ?? 0, 'offset', -180, 180) }
             : s.onTime,
       offTime: hm(b.offTime, s.offTime),
-      offTimeWeekend: b.offTimeWeekend === null ? null : hm(b.offTimeWeekend, s.offTimeWeekend ?? s.offTime),
+      offTimeWeekend: b.offTimeWeekend === undefined ? s.offTimeWeekend : b.offTimeWeekend === null ? null : hm(b.offTimeWeekend, s.offTimeWeekend ?? s.offTime),
       latitude: b.latitude !== undefined ? num(b.latitude, 'latitude', -90, 90) : s.latitude,
       longitude: b.longitude !== undefined ? num(b.longitude, 'longitude', -180, 180) : s.longitude,
       timeZone: typeof b.timeZone === 'string' && isTimeZone(b.timeZone) ? b.timeZone : s.timeZone,
       powerOwner: b.powerOwner === 'home-assistant' ? 'home-assistant' : b.powerOwner === 'app' ? 'app' : s.powerOwner,
-      fallbackLookId: b.fallbackLookId !== undefined ? b.fallbackLookId : s.fallbackLookId,
+      fallbackLookId:
+        b.fallbackLookId === undefined
+          ? s.fallbackLookId
+          : b.fallbackLookId === null
+            ? null
+            : db.listLooks().some((l) => l.id === b.fallbackLookId)
+              ? b.fallbackLookId
+              : s.fallbackLookId,
       brightnessCap: b.brightnessCap !== undefined ? num(b.brightnessCap, 'brightnessCap', 1, 255) : s.brightnessCap,
       transition: b.transition !== undefined ? num(b.transition, 'transition', 0, 60) : s.transition,
       scanBrightness: b.scanBrightness !== undefined ? num(b.scanBrightness, 'scanBrightness', 1, 255) : s.scanBrightness,
@@ -435,7 +449,9 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
     return { ledCount: plan.ledCount, passes: plan.passes, bits: plan.bits, totalBits: plan.totalBits, frames: plan.frames.length };
   });
   app.post('/api/scan/frame', async (req) => {
-    const k = Math.round(num((req.body as { frame?: number }).frame, 'frame', -1));
+    const status = engine.scanStatus();
+    if (!status.active) throw new HttpError(409, 'No scan in progress');
+    const k = Math.round(num((req.body as { frame?: number }).frame, 'frame', -1, status.totalFrames - 1));
     return engine.showScanFrame(k);
   });
   app.post('/api/scan/stop', async () => {
@@ -473,8 +489,12 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
     if (pending || closed) return;
     pending = setTimeout(() => {
       pending = null;
-      const snap = engine.snapshot();
-      for (const c of clients) send(c, { type: 'snapshot', snapshot: snap });
+      try {
+        const snap = engine.snapshot();
+        for (const c of clients) send(c, { type: 'snapshot', snapshot: snap });
+      } catch (e) {
+        engine.log.error(`snapshot failed: ${(e as Error).stack ?? e}`);
+      }
     }, 30);
   });
   engine.on('scan', (status) => {

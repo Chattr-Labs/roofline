@@ -100,12 +100,11 @@ export class WledClient extends EventEmitter<WledClientEvents> {
     return out;
   }
 
+  /** Throws if the list cannot be read: callers must not mistake a failure for "no files". */
   async listFiles(): Promise<Array<{ name: string; size: number }>> {
-    try {
-      return await this.getJson<Array<{ name: string; size: number }>>('/edit?list=/');
-    } catch {
-      return [];
-    }
+    const list = await this.getJson<unknown>('/edit?list=/');
+    if (!Array.isArray(list)) throw new Error('unexpected file list from controller');
+    return list as Array<{ name: string; size: number }>;
   }
 
   async readFile(name: string): Promise<unknown | null> {
@@ -195,7 +194,11 @@ export class WledClient extends EventEmitter<WledClientEvents> {
    * passes without another frame, then returns to its previous state.
    */
   sendDdp(rgb: Uint8Array) {
-    if (!this.udp) this.udp = createSocket('udp4');
+    if (!this.udp) {
+      this.udp = createSocket('udp4');
+      // Without a listener a failed send (unresolvable host, no route) would crash the process.
+      this.udp.on('error', (e) => this.log.warn(`DDP send failed: ${e.message}`));
+    }
     const host = this.host.split(':')[0];
     const MAX = 1440; // 480 pixels per packet
     for (let offset = 0; offset < rgb.length; offset += MAX) {
@@ -208,7 +211,9 @@ export class WledClient extends EventEmitter<WledClientEvents> {
       header[3] = 0x01; // default output device
       header.writeUInt32BE(offset, 4);
       header.writeUInt16BE(chunk.length, 8);
-      this.udp.send(Buffer.concat([header, Buffer.from(chunk)]), this.ddpPort, host);
+      this.udp.send(Buffer.concat([header, Buffer.from(chunk)]), this.ddpPort, host, (err) => {
+        if (err) this.log.warn(`DDP send failed: ${err.message}`);
+      });
     }
     this.ddpSeq = (this.ddpSeq % 15) + 1;
   }

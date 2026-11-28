@@ -90,6 +90,8 @@ export async function startMockWled(opts: MockOptions = {}): Promise<MockWled> {
   const clients = new Set<WebSocket>();
   const live = new Set<WebSocket>();
   let t0 = Date.now();
+  // Like a controller that has been running for a while; a simulated reboot resets it to 0.
+  let uptimeBase = 3600;
 
   function customPalettes(): Array<{ id: number; stops: PaletteStop[] }> {
     const out: Array<{ id: number; stops: PaletteStop[] }> = [];
@@ -109,7 +111,7 @@ export async function startMockWled(opts: MockOptions = {}): Promise<MockWled> {
     info.cpalcount = customPalettes().length;
     info.palcount = palNames.length + info.cpalcount;
     info.live = Date.now() < realtime.until;
-    info.uptime = Math.floor((Date.now() - t0) / 1000);
+    info.uptime = Math.floor((Date.now() - t0) / 1000) + uptimeBase;
   }
 
   function paletteStops(pal: number, col: RGB[]): PaletteStop[] {
@@ -425,6 +427,7 @@ export async function startMockWled(opts: MockOptions = {}): Promise<MockWled> {
     pixels: () => render(Date.now()),
     reboot() {
       t0 = Date.now();
+      uptimeBase = 0;
       state.on = true;
       state.seg = state.seg.slice(0, 1).map((x) => ({ ...x, fx: 115, stop: ledCount }));
       broadcastState();

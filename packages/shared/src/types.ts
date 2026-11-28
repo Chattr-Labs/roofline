@@ -189,4 +189,6 @@ export interface Runtime {
   triggers: string[];
   /** Set when the user turned lights on/off by hand; cleared at the next scheduled on/off edge. */
   powerOverride: boolean | null;
+  /** The schedule edge at which powerOverride stops applying (ISO), even if the server was down then. */
+  powerOverrideUntil?: string | null;
 }

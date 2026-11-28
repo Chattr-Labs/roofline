@@ -82,8 +82,7 @@ describe('changes outside Roofline', () => {
 describe('controller reboot', () => {
   it('puts the look back when the controller restarts', async () => {
     await t.api('POST', '/api/show', { target: { kind: 'look', id: 'harvest' } });
-    await sleep(2100); // let the mock report an uptime above zero
-    t.mock!.externalChange({}); // a state push carrying the current uptime
+    t.mock!.externalChange({}); // a state push carrying the current uptime (about an hour)
     await sleep(100);
     t.mock!.reboot();
     await until(() => t.mockState().seg.length === 2 && seg(0).fx === 80, 3000);
@@ -261,4 +260,83 @@ describe('default host allowlist', async () => {
     for (const ok of ['192.168.1.20', '::1', 'localhost', 'roofline.local', 'box.taile1234.ts.net', 'nas']) expect(defaultHostAllowed(ok), ok).toBe(true);
     for (const bad of ['evil.example.com', 'rebind.attacker.net']) expect(defaultHostAllowed(bad), bad).toBe(false);
   });
+});
+
+describe('review regressions', () => {
+  it('never overwrites palettes it did not create when the file list cannot be read', async () => {
+    const orig = await (await fetch(`http://127.0.0.1:${t.mock!.port}/palette0.json`)).text();
+    const listFiles = t.engine.client.listFiles.bind(t.engine.client);
+    t.engine.client.listFiles = async () => {
+      throw new Error('timeout');
+    };
+    const pal = t.db.listPalettes()[0];
+    t.db.savePalette({ ...pal, synced: false });
+    await t.engine.syncPalettes();
+    t.engine.client.listFiles = listFiles;
+    expect(await (await fetch(`http://127.0.0.1:${t.mock!.port}/palette0.json`)).text()).toBe(orig);
+  });
+
+  it('moves a palette instead of overwriting a slot someone else now uses', async () => {
+    const pal = t.db.listPalettes().find((p) => p.id === 'candy-cane')!;
+    const foreign = JSON.stringify({ palette: [0, '123456', 255, '654321'] });
+    const form = new FormData();
+    form.append('data', new Blob([foreign]), `/palette${pal.deviceSlot}.json`);
+    await fetch(`http://127.0.0.1:${t.mock!.port}/upload`, { method: 'POST', body: form });
+    await t.engine.syncPalettes();
+    expect(await (await fetch(`http://127.0.0.1:${t.mock!.port}/palette${pal.deviceSlot}.json`)).text()).toBe(foreign);
+    const moved = t.db.listPalettes().find((p) => p.id === 'candy-cane')!;
+    expect(moved.deviceSlot).not.toBe(pal.deviceSlot);
+    expect(moved.synced).toBe(true);
+  });
+
+  it('refuses malformed schedule rules', async () => {
+    await expect(t.api('POST', '/api/rules', { target: { kind: 'look', id: 'harvest' }, match: { kind: 'range' } })).rejects.toMatchObject({ status: 400 });
+    await expect(t.api('POST', '/api/rules', { target: { kind: 'look', id: 'nope' }, match: { kind: 'always' } })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('survives a malformed rule already in the database', async () => {
+    t.db.raw.prepare("INSERT INTO schedule_rule (id, priority, target, match, enabled, color) VALUES ('bad', 0, '{\"kind\":\"look\",\"id\":\"harvest\"}', '{\"kind\":\"range\"}', 1, '#fff')").run();
+    const snap = await t.api('GET', '/api/snapshot');
+    expect(snap.rules.some((r: { id: string }) => r.id === 'bad')).toBe(true);
+  });
+
+  it('keeps the manual pick when both rooflines are switched off on their own', async () => {
+    await t.api('POST', '/api/show', { target: { kind: 'look', id: 'harvest' } });
+    await t.engine.setRooflineDark('upper', true);
+    await t.engine.setRooflineDark('lower', true);
+    await t.engine.tick();
+    expect(t.engine.lightsOn()).toBe(true);
+    expect(t.db.getRuntime().dark.sort()).toEqual(['lower', 'upper']);
+    expect(t.mockState().seg.every((s) => !s.on)).toBe(true);
+  });
+
+  it('puts the power back after trying a look while the lights were off', async () => {
+    expect(t.engine.lightsOn()).toBe(false); // daytime in tests, schedule says off
+    const look = t.db.listLooks().find((l) => l.id === 'game-day')!;
+    await t.engine.tryOn('Game day', { upper: look.segments.upper }, 0.3);
+    expect(t.mockState().on).toBe(true);
+    await until(() => t.mockState().on === false, 2000);
+    expect(t.db.getRuntime().powerOverride).toBeNull();
+  });
+
+  it('does not switch lights on when Home Assistant owns on/off', async () => {
+    await t.api('PUT', '/api/settings', { powerOwner: 'home-assistant' });
+    await t.api('POST', '/api/show', { target: { kind: 'look', id: 'harvest' } });
+    expect(t.mockState().on).toBe(false);
+    expect(t.db.getRuntime().manual).not.toBeNull();
+  });
+
+  it('keeps "same as weekdays" weekend off time across partial saves', async () => {
+    await t.api('PUT', '/api/settings', { offTimeWeekend: null });
+    await t.api('PUT', '/api/settings', { transition: 1 });
+    expect(t.db.getSettings().offTimeWeekend).toBeNull();
+  });
+
+  it('advances a playlist shown outside the schedule window', async () => {
+    const r = await t.api('POST', '/api/playlists', { name: 'Quick', steps: [{ lookId: 'warm-white', duration: 5 }, { lookId: 'game-day', duration: 5 }], transition: 0 });
+    await t.api('POST', '/api/rules', { target: { kind: 'playlist', id: r.playlist.id }, match: { kind: 'always' }, priority: -1 });
+    await t.api('POST', '/api/power', { on: true }); // daytime: on by hand, outside the window
+    expect(t.engine.showing().upper.lookId).toBe('warm-white');
+    await until(() => t.engine.showing().upper.lookId === 'game-day', 6500);
+  }, 10000);
 });

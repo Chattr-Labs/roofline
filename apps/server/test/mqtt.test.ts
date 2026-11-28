@@ -94,6 +94,18 @@ describe('Home Assistant over MQTT', () => {
     expect(config('select', 'look').options).not.toContain('Harvest');
   });
 
+  it('removes entities left over from a previous run', async () => {
+    await until(() => !!config('select', 'look'));
+    const stale = 'homeassistant/light/roofline/garage_roofline/config';
+    ha.publish(stale, JSON.stringify({ name: 'Garage roofline' }), { retain: true });
+    await until(() => retained.get(stale) === '');
+  });
+
+  it('keeps the select state to valid options and reports the current look separately', async () => {
+    await until(() => retained.has('roofline/current/state'));
+    expect(retained.get('roofline/current/state')).toBe('Off');
+  });
+
   it('never logs broker credentials', () => {
     expect(redactUrl('mqtt://ha:secret@broker.local:1883')).toBe('mqtt://broker.local:1883');
   });

@@ -107,6 +107,7 @@ export function holidayDay(h: HolidayDate, year: number): number {
 
 /** Is the calendar date (y/m/d) inside the rule's dates? Triggers are checked separately. */
 export function dateMatches(match: DateMatch, ymd: { year: number; month: number; day: number }, triggers: string[] = []): boolean {
+  if (!isValidMatch(match)) return false;
   const today = ord(ymd.year, ymd.month, ymd.day);
   switch (match.kind) {
     case 'always':
@@ -134,6 +135,35 @@ export function dateMatches(match: DateMatch, ymd: { year: number; month: number
   }
 }
 
+const validMD = (m: unknown): m is MonthDay => {
+  const x = m as MonthDay;
+  return !!x && Number.isInteger(x.month) && x.month >= 1 && x.month <= 12 && Number.isInteger(x.day) && x.day >= 1 && x.day <= 31;
+};
+const validHoliday = (h: unknown): h is HolidayDate => {
+  const x = h as HolidayDate;
+  if (!x || (x.offset !== undefined && (!Number.isInteger(x.offset) || Math.abs(x.offset) > 366))) return false;
+  if (x.kind === 'fixed') return validMD(x);
+  return x.kind === 'thanksgiving-us' || x.kind === 'easter';
+};
+
+/** Is this a well-formed date rule? Malformed rules never match (and the API refuses them). */
+export function isValidMatch(m: unknown): m is DateMatch {
+  const x = m as DateMatch;
+  if (!x || typeof x !== 'object') return false;
+  switch (x.kind) {
+    case 'always':
+      return true;
+    case 'trigger':
+      return typeof x.name === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(x.name);
+    case 'range':
+      return validMD(x.from) && validMD(x.to);
+    case 'holiday-range':
+      return validHoliday(x.from) && validHoliday(x.to);
+    default:
+      return false;
+  }
+}
+
 /** Highest-priority enabled rule matching the date, or null. */
 export function pickRule(rules: ScheduleRule[], ymd: { year: number; month: number; day: number }, triggers: string[]): ScheduleRule | null {
   const sorted = rules.filter((r) => r.enabled).sort((a, b) => a.priority - b.priority);
@@ -142,6 +172,7 @@ export function pickRule(rules: ScheduleRule[], ymd: { year: number; month: numb
 
 /** Fraction-of-year spans a rule covers in `year`, for the year strip. */
 export function yearSpans(match: DateMatch, year: number): Array<{ start: number; end: number }> {
+  if (!isValidMatch(match)) return [];
   const jan1 = ord(year, 1, 1);
   const days = ord(year + 1, 1, 1) - jan1;
   if (match.kind === 'always') return [{ start: 0, end: 1 }];
@@ -181,6 +212,7 @@ function describeHoliday(h: HolidayDate): string {
 }
 
 export function describeMatch(match: DateMatch): string {
+  if (!isValidMatch(match)) return 'Dates need fixing';
   switch (match.kind) {
     case 'always':
       return 'Every other night';
@@ -226,7 +258,8 @@ export function nightWindow(date: { year: number; month: number; day: number }, 
     const next = addDays(date, 1);
     off = zonedTime(next.year, next.month, next.day, h, m, s.timeZone);
   }
-  if (off <= on) off = new Date(on.getTime() + 60000);
+  // Sunset after the off time (e.g. far north in summer): no window that night.
+  if (off <= on) off = on;
   return { date, on, off };
 }
 

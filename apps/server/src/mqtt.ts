@@ -120,7 +120,7 @@ export function startMqttBridge(opts: MqttBridgeOptions): MqttBridge {
       state_topic: `${base}/follow/state`,
       icon: 'mdi:calendar-clock',
     });
-    cfg('sensor', 'current_look', { name: 'Current look', state_topic: `${base}/look/state`, icon: 'mdi:home-lightbulb' });
+    cfg('sensor', 'current_look', { name: 'Current look', state_topic: `${base}/current/state`, icon: 'mdi:home-lightbulb' });
     for (const t of triggers()) {
       cfg('switch', `trigger_${slug(t)}`, {
         name: t.replace(/-/g, ' ').replace(/^\w/, (c) => c.toUpperCase()),
@@ -134,14 +134,15 @@ export function startMqttBridge(opts: MqttBridgeOptions): MqttBridge {
     publishedConfigs = next;
   }
 
-  function currentLabel(): string {
+  /** Select option for what shows now (null if it is not one of the options), and a display name. */
+  function current(): { option: string | null; name: string } {
     const snap = engine.snapshot();
     const first = [...snap.rooflines].sort((a, b) => a.order - b.order)[0];
     const showing = first ? snap.showing[first.id] : undefined;
     const opt = selectOptions(engine).find((o) => showing?.target && o.target.kind === showing.target.kind && o.target.id === showing.target.id);
-    if (opt) return opt.label;
     const look = snap.looks.find((l) => l.id === showing?.lookId);
-    return look?.name ?? 'None';
+    if (!snap.lightsOn) return { option: opt?.label ?? null, name: 'Off' };
+    return { option: opt?.label ?? null, name: opt?.label ?? look?.name ?? 'Nothing' };
   }
 
   function publishState() {
@@ -150,7 +151,7 @@ export function startMqttBridge(opts: MqttBridgeOptions): MqttBridge {
     const state = {
       house: { state: snap.lightsOn ? 'ON' : 'OFF', brightness: rt.brightness },
       rooflines: snap.rooflines.map((r) => ({ id: r.id, on: snap.lightsOn && !(rt.dark ?? []).includes(r.id) })),
-      look: currentLabel(),
+      look: current(),
       follow: rt.manual ? 'OFF' : 'ON',
       triggers: triggers().map((t) => ({ t, on: rt.triggers.includes(t) })),
     };
@@ -159,7 +160,9 @@ export function startMqttBridge(opts: MqttBridgeOptions): MqttBridge {
     lastState = key;
     pub(`${base}/house/state`, state.house);
     for (const r of state.rooflines) pub(`${base}/roofline/${r.id}/state`, { state: r.on ? 'ON' : 'OFF' });
-    pub(`${base}/look/state`, state.look);
+    // A select's state must be one of its options; the sensor can show anything.
+    if (state.look.option) pub(`${base}/look/state`, state.look.option);
+    pub(`${base}/current/state`, state.look.name);
     pub(`${base}/follow/state`, state.follow);
     for (const t of state.triggers) pub(`${base}/trigger/${t.t}/state`, t.on ? 'ON' : 'OFF');
   }
@@ -219,11 +222,19 @@ export function startMqttBridge(opts: MqttBridgeOptions): MqttBridge {
     setConnected(true);
     log.info(`MQTT connected to ${redactUrl(opts.url)}`);
     pub(avail, 'online');
-    client.subscribe([`${base}/+/set`, `${base}/roofline/+/set`, `${base}/trigger/+/set`, `${disc}/status`]);
     publishAll(true);
+    // Retained configs from a previous run that no longer exist (removed while we were down) are cleared.
+    client.subscribe([`${base}/+/set`, `${base}/roofline/+/set`, `${base}/trigger/+/set`, `${disc}/status`, `${disc}/+/roofline/+/config`]);
   });
   client.on('message', (topic, buf) => {
     const payload = buf.toString('utf8');
+    if (topic.startsWith(`${disc}/`) && topic.endsWith('/config')) {
+      if (payload && publishedConfigs.size > 0 && !publishedConfigs.has(topic)) {
+        log.info(`MQTT: removing stale Home Assistant entity ${topic}`);
+        pub(topic, '');
+      }
+      return;
+    }
     // Home Assistant restarted: send discovery again.
     if (topic === `${disc}/status`) {
       if (payload === 'online') publishAll(true);

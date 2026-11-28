@@ -20,6 +20,7 @@ import {
   type ScanPlan,
   type ScanStatus,
   type SegmentLook,
+  type Runtime,
   type ShowingEntry,
   type TargetRef,
   type WledInfo,
@@ -52,6 +53,8 @@ interface TryOut {
   label: string;
   segments: Record<string, SegmentLook>;
   timer: NodeJS.Timeout;
+  /** Power fields to put back when the try ends (the try may have switched the lights on). */
+  restore: Pick<Runtime, 'power' | 'powerOverride' | 'powerOverrideUntil'> | null;
 }
 
 export interface EngineOptions {
@@ -141,7 +144,8 @@ export class Engine extends EventEmitter<EngineEvents> {
 
   private async onReconnect() {
     await this.refreshDevice().catch(() => {});
-    if (this.applyOnStart) await this.apply('reconnect');
+    // Back after being unreachable (often a power cut): the controller may be on its boot preset.
+    if (this.applyOnStart) await this.apply('reconnect', true);
   }
 
   /** Read controller info, cache effect and palette metadata per firmware version, sync palettes. */
@@ -171,10 +175,17 @@ export class Engine extends EventEmitter<EngineEvents> {
     await this.syncPalettes();
   }
 
-  async syncPalettes() {
-    const changed = await syncPalettes(this.db, this.client, this.log, this.info?.ver ?? null);
-    if (changed) this.emit('change');
-    return changed;
+  private syncing: Promise<boolean> = Promise.resolve(false);
+  /** Serialised: a reconnect and a reboot can both ask for a sync at the same time. */
+  syncPalettes(): Promise<boolean> {
+    this.syncing = this.syncing
+      .catch(() => false)
+      .then(async () => {
+        const changed = await syncPalettes(this.db, this.client, this.log, this.info?.ver ?? null);
+        if (changed) this.emit('change');
+        return changed;
+      });
+    return this.syncing;
   }
 
   /** First run: suggest rooflines from the segments WLED has now. Editable in Setup. */
@@ -210,7 +221,8 @@ export class Engine extends EventEmitter<EngineEvents> {
   lightsOn(): boolean {
     const rt = this.db.getRuntime();
     const s = this.db.getSettings();
-    if (rt.powerOverride !== null) return rt.powerOverride;
+    const overrideLive = rt.powerOverride !== null && (!rt.powerOverrideUntil || this.now() < new Date(rt.powerOverrideUntil));
+    if (overrideLive) return rt.powerOverride as boolean;
     if (s.powerOwner === 'home-assistant') return rt.power;
     return this.scheduleEval().scheduledOn;
   }
@@ -234,7 +246,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       if (!target) {
         target = ev.target;
         source = ev.rule ? 'schedule' : target ? 'fallback' : 'none';
-        epoch = ev.scheduledOn ? ev.night.on : now;
+        epoch = ev.scheduledOn ? ev.night.on : this.scheduleEpoch(target);
       }
       let look: Look | undefined;
       let playlist: ShowingEntry['playlist'];
@@ -261,6 +273,17 @@ export class Engine extends EventEmitter<EngineEvents> {
     return out;
   }
 
+  /**
+   * Start time for a scheduled playlist when the lights are on outside the app's own window
+   * (Home Assistant or a hand switch turned them on): remembered from when it first showed.
+   */
+  private epochFor: { key: string; since: Date } | null = null;
+  private scheduleEpoch(target: TargetRef | null): Date {
+    const key = JSON.stringify(target);
+    if (!this.epochFor || this.epochFor.key !== key) this.epochFor = { key, since: this.now() };
+    return this.epochFor.since;
+  }
+
   compile(): { state: WledStateOut; warnings: string[] } {
     const settings = this.db.getSettings();
     const rt = this.db.getRuntime();
@@ -281,12 +304,11 @@ export class Engine extends EventEmitter<EngineEvents> {
     });
   }
 
-  /** Playlists use their own fade between steps. */
+  /** Playlists use their own fade between steps (only when a playlist is actually showing). */
   private currentTransition(fallback: number): number {
-    const rt = this.db.getRuntime();
     const playlists = this.db.listPlaylists();
-    const ev = this.scheduleEval();
-    for (const t of [...Object.values(rt.manual ?? {}), ev.target]) {
+    for (const sh of Object.values(this.showing())) {
+      const t = sh.target;
       if (t?.kind === 'playlist') {
         const p = playlists.find((x) => x.id === t.id);
         if (p) return p.transition;
@@ -304,24 +326,27 @@ export class Engine extends EventEmitter<EngineEvents> {
   private async doApply(reason: string, force: boolean) {
     if (this.scan || this.stopped) return;
     if (this.db.listRooflines().length === 0) return;
-    const { state, warnings } = this.compile();
-    this.warnings = warnings;
-    const same = this.lastSent && JSON.stringify(this.lastSent) === JSON.stringify(state);
-    // Unchanged desired state is not re-sent, even after an outside change: no fighting in a loop.
-    if (same && !force) {
+    try {
+      // Power intent, not the compiled "on": all rooflines dark or brightness 0 is not "lights off".
+      const intended = this.lightsOn();
+      if (this.lastLightsOn === true && !intended) this.onLightsWentOff();
+      if (!intended) this.epochFor = null;
+      this.lastLightsOn = intended;
+      const { state, warnings } = this.compile();
+      this.warnings = warnings;
+      const same = this.lastSent && JSON.stringify(this.lastSent) === JSON.stringify(state);
+      // Unchanged desired state is not re-sent, even after an outside change: no fighting in a loop.
+      if (same && !force) return;
+      this.log.info(`apply (${reason}): on=${state.on} bri=${state.bri}`);
+      this.lastSentAt = Date.now();
+      await this.client.postState(state);
+      this.lastSent = state;
+      this.outside = { changed: false, details: [] };
+    } finally {
+      // Always tell clients (web, MQTT): runtime may have changed even if the controller is unreachable.
       this.emit('change');
-      return;
+      this.scheduleNextWake();
     }
-    this.log.info(`apply (${reason}): on=${state.on} bri=${state.bri}`);
-    this.lastSentAt = Date.now();
-    await this.client.postState(state);
-    this.lastSent = state;
-    this.outside = { changed: false, details: [] };
-    const on = state.on;
-    if (this.lastLightsOn === true && !on) this.onLightsWentOff();
-    this.lastLightsOn = on;
-    this.emit('change');
-    this.scheduleNextWake();
   }
 
   /** "Picking a look by hand holds until the lights next turn off." */
@@ -334,14 +359,20 @@ export class Engine extends EventEmitter<EngineEvents> {
   }
 
   private lastUptime = -1;
+  private lastUptimeAt = 0;
 
   private onDeviceState(s: WledStateIn, info: WledInfo | null) {
     if (info) {
       // Uptime going backwards means the controller rebooted into its own boot preset:
       // put Roofline's state back (this is not someone else's change, so it is not "fighting").
+      // Compare with the uptime we expect now (the last reading may be hours old).
       const up = Number(info.uptime ?? -1);
-      const rebooted = this.lastUptime >= 0 && up >= 0 && up < this.lastUptime;
-      if (up >= 0) this.lastUptime = up;
+      const expected = this.lastUptime >= 0 ? this.lastUptime + (Date.now() - this.lastUptimeAt) / 1000 : -1;
+      const rebooted = expected >= 0 && up >= 0 && up + 30 < expected;
+      if (up >= 0) {
+        this.lastUptime = up;
+        this.lastUptimeAt = Date.now();
+      }
       this.info = info;
       if (rebooted && !this.scan) {
         this.log.info('controller restarted; applying Roofline state again');
@@ -370,7 +401,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     if (this.lastScheduledOn !== null && ev.scheduledOn !== this.lastScheduledOn) {
       const rt = this.db.getRuntime();
       this.log.info(`schedule edge: lights ${ev.scheduledOn ? 'on' : 'off'}`);
-      this.db.saveRuntime({ ...rt, powerOverride: null });
+      this.db.saveRuntime({ ...rt, powerOverride: null, powerOverrideUntil: null });
     }
     this.lastScheduledOn = ev.scheduledOn;
   }
@@ -416,17 +447,21 @@ export class Engine extends EventEmitter<EngineEvents> {
       }
     }
     this.cancelTry(false);
-    const turnOn = !this.lightsOn();
+    // When Home Assistant owns on/off, a pick only decides what shows when the lights are on.
+    const turnOn = !this.lightsOn() && this.db.getSettings().powerOwner === 'app';
     this.updateRuntime({ manual, manualSince: this.now().toISOString(), ...(turnOn ? this.powerPatch(true) : {}) });
     await this.apply('show', true);
   }
 
   private powerPatch(on: boolean) {
     const s = this.db.getSettings();
-    return s.powerOwner === 'home-assistant' ? { power: on, powerOverride: null } : { powerOverride: on };
+    return s.powerOwner === 'home-assistant'
+      ? { power: on, powerOverride: null, powerOverrideUntil: null }
+      : { powerOverride: on, powerOverrideUntil: this.scheduleEval().nextEdge.toISOString() };
   }
 
   async setPower(on: boolean) {
+    if (this.tryOut) this.tryOut.restore = null; // a hand switch wins over the try's restore
     this.updateRuntime(this.powerPatch(on));
     if (!on) this.onLightsWentOff();
     await this.apply('power', true);
@@ -481,15 +516,20 @@ export class Engine extends EventEmitter<EngineEvents> {
   async tryOn(label: string, segments: Record<string, SegmentLook>, seconds = 20) {
     this.cancelTry(false);
     const timer = setTimeout(() => !this.stopped && this.cancelTry(true), seconds * 1000);
-    this.tryOut = { until: Date.now() + seconds * 1000, label, segments, timer };
     const rt = this.db.getRuntime();
-    if (!this.lightsOn()) this.updateRuntime({ ...rt, ...this.powerPatch(true) });
+    let restore: TryOut['restore'] = null;
+    if (!this.lightsOn()) {
+      restore = { power: rt.power, powerOverride: rt.powerOverride, powerOverrideUntil: rt.powerOverrideUntil ?? null };
+      this.updateRuntime(this.powerPatch(true));
+    }
+    this.tryOut = { until: Date.now() + seconds * 1000, label, segments, timer, restore };
     await this.apply('try on', true);
   }
 
   cancelTry(apply = true) {
     if (!this.tryOut) return;
     clearTimeout(this.tryOut.timer);
+    if (this.tryOut.restore) this.updateRuntime(this.tryOut.restore);
     this.tryOut = null;
     if (apply) void this.apply('try ended', true);
   }
