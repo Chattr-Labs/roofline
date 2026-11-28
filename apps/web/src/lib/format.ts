@@ -1,0 +1,39 @@
+import type { AppSnapshot, Settings } from '@roofline/shared';
+
+export function formatTime(iso: string | Date, timeZone: string, seconds = false): string {
+  const d = typeof iso === 'string' ? new Date(iso) : iso;
+  return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', second: seconds ? '2-digit' : undefined, timeZone }).format(d);
+}
+
+/** "11:00 PM" from "23:00". */
+export function formatHM(hm: string): string {
+  const [h, m] = hm.split(':').map(Number);
+  if (h === 0 && m === 0) return 'midnight';
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  const hh = h % 12 === 0 ? 12 : h % 12;
+  return `${hh}:${String(m).padStart(2, '0')} ${ampm}`;
+}
+
+export function onTimeLabel(s: Settings): string {
+  if (s.onTime.kind === 'time') return `at ${formatHM(s.onTime.at)}`;
+  const o = s.onTime.offsetMinutes;
+  if (o === 0) return 'at sunset';
+  return o < 0 ? `${-o} minutes before sunset` : `${o} minutes after sunset`;
+}
+
+/** "On at sunset (4:58 PM), off at 11:00 PM" */
+export function onOffSummary(snap: AppSnapshot): string {
+  const s = snap.settings;
+  if (s.powerOwner === 'home-assistant') return 'Home Assistant turns the lights on and off';
+  const tz = s.timeZone;
+  const on = formatTime(snap.schedule.onAt, tz);
+  const off = formatTime(snap.schedule.offAt, tz);
+  const prefix = snap.schedule.scheduledOn ? `On since ${on}` : `On ${onTimeLabel(s)} (${on})`;
+  return `${prefix}, off at ${off}`;
+}
+
+export function minutesLabel(seconds: number): string {
+  if (seconds % 3600 === 0 && seconds >= 3600) return `${seconds / 3600} hour${seconds === 3600 ? '' : 's'}`;
+  if (seconds % 60 === 0) return `${seconds / 60} minute${seconds === 60 ? '' : 's'}`;
+  return `${seconds} seconds`;
+}

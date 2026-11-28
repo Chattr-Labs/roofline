@@ -83,6 +83,8 @@ export class Engine extends EventEmitter<EngineEvents> {
   outside: { changed: boolean; details: string[] } = { changed: false, details: [] };
   warnings: string[] = [];
   catalog: DeviceCatalog | null = null;
+  /** Set by the MQTT bridge. */
+  mqtt = { configured: false, connected: false };
   info: WledInfo | null = null;
   private tryOut: TryOut | null = null;
   private tickTimer: NodeJS.Timeout | null = null;
@@ -586,6 +588,7 @@ export class Engine extends EventEmitter<EngineEvents> {
         hasMap: this.db.listMapPoints().length > 0,
         photo: photo ? { url: `/api/photo?t=${encodeURIComponent(photo.takenAt)}`, width: photo.width, height: photo.height } : null,
       },
+      mqtt: this.mqtt,
     };
   }
 }

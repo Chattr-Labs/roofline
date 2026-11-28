@@ -4,7 +4,8 @@ const app = await buildApp(configFromEnv());
 await app.start();
 
 const shutdown = async () => {
-  await app.close();
+  setTimeout(() => process.exit(0), 3000).unref();
+  await app.close().catch(() => {});
   process.exit(0);
 };
 process.on('SIGINT', shutdown);

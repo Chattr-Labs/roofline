@@ -1,0 +1,214 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { NavLink } from 'react-router';
+import { resolveLookSegment, type MapPoint, type Section, type SegmentLook } from '@roofline/shared';
+import { request, useSnap, useStore } from '../store.tsx';
+import { simulateFrame, totalLeds, type PreviewContext } from '../lib/preview.ts';
+import { House, type FrameSource } from './House.tsx';
+
+export function usePreviewCtx(): PreviewContext {
+  const { snap, catalog } = useStore();
+  return useMemo(
+    () => ({ palettes: snap?.palettes ?? [], builtins: catalog?.builtinPalettes ?? [], effects: catalog?.effects ?? [] }),
+    [snap?.palettes, catalog],
+  );
+}
+
+export interface MapData {
+  points: MapPoint[];
+  photo: { url: string; width: number; height: number } | null;
+  sections: Section[];
+}
+
+export function useMapData() {
+  const snap = useSnap();
+  const [data, setData] = useState<MapData | null>(null);
+  const key = `${snap.map.hasMap}|${snap.map.photo?.url ?? ''}|${snap.sections.length}`;
+  const reload = useCallback(() => {
+    request<MapData>('GET', '/api/map').then(setData).catch(() => {});
+  }, []);
+  useEffect(reload, [key, reload]);
+  return { data, reload, setData };
+}
+
+export function Nav() {
+  const { snap, connected } = useStore();
+  const online = connected && snap?.controller.online;
+  const status = !connected
+    ? 'Roofline server unreachable'
+    : !snap?.controller.online
+      ? 'WLED controller offline'
+      : snap.controller.mock
+        ? 'Mock controller online'
+        : 'WLED controller online';
+  const link = (to: string, label: string, also: string[] = []) => (
+    <NavLink to={to} className={({ isActive }) => (isActive || also.some((p) => location.pathname.startsWith(p)) ? 'active' : '')} end={to === '/'}>
+      {label}
+    </NavLink>
+  );
+  return (
+    <nav className="nav">
+      <span className="brand">Roofline</span>
+      <div className="nav-links">
+        {link('/', 'Tonight')}
+        {link('/looks', 'Looks', ['/playlists', '/effects'])}
+        {link('/schedule', 'Schedule')}
+        {link('/map', 'Map', ['/scan'])}
+        {link('/setup', 'Setup')}
+      </div>
+      <span className="nav-status">
+        <span className="dot" style={{ background: online ? '#5BD68A' : '#FF6B6B' }} />
+        {status}
+      </span>
+    </nav>
+  );
+}
+
+export function SubTabs({ current }: { current: 'looks' | 'playlists' | 'effects' }) {
+  const item = (id: typeof current, to: string, label: string) =>
+    current === id ? (
+      <span style={{ padding: '10px 0', fontWeight: 600 }}>{label}</span>
+    ) : (
+      <NavLink to={to}>{label}</NavLink>
+    );
+  return (
+    <div className="subtabs">
+      {item('looks', '/looks', 'Looks')}
+      {item('playlists', '/playlists', 'Playlists')}
+      {item('effects', '/effects', 'Effects')}
+    </div>
+  );
+}
+
+export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: Array<[T, string]>; onChange: (v: T) => void; label?: string }) {
+  return (
+    <div className="segmented" role="radiogroup" aria-label={label}>
+      {options.map(([v, l]) => (
+        <button key={v} type="button" role="radio" aria-checked={value === v} className={value === v ? 'on' : ''} onClick={() => onChange(v)}>
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+let fieldSeq = 0;
+export function useId(prefix = 'f') {
+  const ref = useRef<string>('');
+  if (!ref.current) ref.current = `${prefix}-${++fieldSeq}`;
+  return ref.current;
+}
+
+export function Field({ label, children, id }: { label: string; children: (id: string) => ReactNode; id?: string }) {
+  const auto = useId();
+  const fid = id ?? auto;
+  return (
+    <div className="field">
+      <label htmlFor={fid} className="label">
+        {label}
+      </label>
+      {children(fid)}
+    </div>
+  );
+}
+
+/** A 0..255 WLED value shown as 0..100. */
+export function Slider255({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+  return (
+    <Field label={label}>
+      {(id) => (
+        <input id={id} type="range" min={0} max={100} value={Math.round((value / 255) * 100)} onChange={(e) => onChange(Math.round((Number(e.target.value) / 100) * 255))} />
+      )}
+    </Field>
+  );
+}
+
+export function Toast() {
+  const { error, showError } = useStore();
+  if (!error) return null;
+  return (
+    <div className="toast" role="alert" onClick={() => showError(null)}>
+      {error}
+    </div>
+  );
+}
+
+/**
+ * House preview fed by WLED's live stream. When the lights are off (or the controller is
+ * unreachable) it simulates what will show, dimmed, and says so.
+ */
+export function LiveHouse({
+  sparse,
+  maxHeight,
+  preview,
+}: {
+  sparse?: boolean;
+  maxHeight?: number;
+  /** Show these segments simulated instead of the live lights. */
+  preview?: Record<string, SegmentLook | null | undefined> | null;
+}) {
+  const { snap, liveRef, liveAt, subscribeLive } = useStore();
+  const ctx = usePreviewCtx();
+  const { data } = useMapData();
+  useEffect(() => subscribeLive(), [subscribeLive]);
+  const s = snap!;
+  const ledCount = totalLeds(s.rooflines, s.controller.ledCount);
+  const scheduled = useMemo(() => {
+    const out: Record<string, SegmentLook | null> = {};
+    for (const r of s.rooflines) {
+      const look = s.looks.find((l) => l.id === s.showing[r.id]?.lookId);
+      out[r.id] = look ? resolveLookSegment(look, r.id, s.rooflines) : null;
+      if (s.runtime.dark?.includes(r.id)) out[r.id] = null;
+    }
+    return out;
+  }, [s]);
+  const buf = useRef<Uint8Array | undefined>(undefined);
+  const stateRef = useRef({ preview, scheduled, ctx, s, ledCount });
+  stateRef.current = { preview, scheduled, ctx, s, ledCount };
+  const source: FrameSource = useCallback(
+    (t) => {
+      const st = stateRef.current;
+      if (st.preview) return (buf.current = simulateFrame(st.preview, st.s.rooflines, st.ledCount, t, st.ctx, buf.current));
+      const fresh = performance.now() - liveAt.current < 2000;
+      if (st.s.lightsOn && st.s.controller.online && fresh && liveRef.current) return liveRef.current;
+      return (buf.current = simulateFrame(st.scheduled, st.s.rooflines, st.ledCount, t, st.ctx, buf.current));
+    },
+    [liveAt, liveRef],
+  );
+  const usingLive = !preview && s.lightsOn && s.controller.online;
+  const label = preview ? 'Preview, not on the lights' : usingLive ? (s.controller.mock ? 'Live from the mock controller' : 'Live') : 'Lights are off: preview of tonight';
+  return (
+    <House
+      source={source}
+      rooflines={s.rooflines}
+      ledCount={ledCount}
+      points={data?.points.length ? data.points : null}
+      photo={data?.photo ?? null}
+      silhouette={!data?.photo && !!data?.points.length}
+      sparse={sparse}
+      dim={!usingLive && !preview}
+      maxHeight={maxHeight}
+      overlay={<span className="overlay">{label}</span>}
+    />
+  );
+}
+
+export function Dialog({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [onClose]);
+  return (
+    <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dialog panel" role="dialog" aria-modal="true" aria-label={title}>
+        <div className="row between">
+          <h2 style={{ fontSize: 18 }}>{title}</h2>
+          <button className="icon-btn" onClick={onClose} aria-label="Close">
+            ✕
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}

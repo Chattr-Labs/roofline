@@ -51,6 +51,8 @@ export interface AppSnapshot {
   tryOut: { until: string; label: string } | null;
   warnings: string[];
   map: { hasMap: boolean; photo: { url: string; width: number; height: number } | null };
+  /** Home Assistant over MQTT. */
+  mqtt: { configured: boolean; connected: boolean };
 }
 
 export interface BuiltinPalette {

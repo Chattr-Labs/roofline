@@ -207,7 +207,16 @@ export function startMqttBridge(opts: MqttBridgeOptions): MqttBridge {
     }
   }
 
+  engine.mqtt = { configured: true, connected: false };
+  const setConnected = (c: boolean) => {
+    if (engine.mqtt.connected !== c) {
+      engine.mqtt = { configured: true, connected: c };
+      engine.emit('change');
+    }
+  };
+  client.on('close', () => setConnected(false));
   client.on('connect', () => {
+    setConnected(true);
     log.info(`MQTT connected to ${redactUrl(opts.url)}`);
     pub(avail, 'online');
     client.subscribe([`${base}/+/set`, `${base}/roofline/+/set`, `${base}/trigger/+/set`, `${disc}/status`]);

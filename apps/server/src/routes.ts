@@ -457,7 +457,7 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
   const send = (ws: WebSocket, m: ServerMessage) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(m));
   let pending: NodeJS.Timeout | null = null;
   let closed = false;
-  app.addHook('onClose', async () => {
+  app.addHook('preClose', async () => {
     closed = true;
     if (pending) clearTimeout(pending);
     for (const c of clients) c.terminate();

@@ -65,7 +65,7 @@ export async function buildApp(cfg: AppConfig) {
   const client = new WledClient({ host, ddpPort, log });
   const engine = new Engine({ db, client, log, mock: !!mock, applyOnStart: cfg.applyOnStart });
 
-  const app = Fastify({ logger: false, bodyLimit: 4 * 1024 * 1024 });
+  const app = Fastify({ logger: false, bodyLimit: 4 * 1024 * 1024, forceCloseConnections: true });
   registerRoutes(app, { engine, dataDir: cfg.dataDir, mockUrl: mock ? `http://${host}` : null, allowedHosts: cfg.allowedHosts });
 
   const here = fileURLToPath(new URL('.', import.meta.url));
