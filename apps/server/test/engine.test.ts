@@ -350,3 +350,23 @@ describe('favorite effects', () => {
     expect(t.db.getSettings().favoriteEffects).toEqual([28, 80, 2]);
   });
 });
+
+describe('per-section colors', () => {
+  it('shows a section in its own look', async () => {
+    await t.api('PUT', '/api/map', { sections: [{ id: 'left', rooflineId: 'upper', name: 'Left gable', first: 442, last: 499 }] });
+    const r = await t.api('POST', '/api/looks', {
+      name: 'Green gable',
+      segments: { upper: { fx: 0, colors: [[255, 0, 0]] }, lower: { fx: 0, colors: [[255, 0, 0]] } },
+      sameAs: {},
+      sections: { left: { fx: 0, colors: [[0, 255, 0]] }, ghost: { fx: 0 } },
+    });
+    expect(Object.keys(r.look.sections)).toEqual(['left']);
+    await t.api('POST', '/api/show', { target: { kind: 'look', id: r.look.id } });
+    const segs = t.mockState().seg.map((s) => [s.start, s.stop, (s.col as number[][])[0].join(',')]);
+    expect(segs).toEqual([
+      [0, 442, '255,0,0'],
+      [442, 500, '0,255,0'],
+      [500, 829, '255,0,0'],
+    ]);
+  });
+});

@@ -290,6 +290,15 @@ export class Engine extends EventEmitter<EngineEvents> {
     const showing = this.showing();
     const segments: Record<string, SegmentLook | null> = {};
     for (const [id, s] of Object.entries(showing)) segments[id] = s.segment;
+    // Sections with their own look in whatever look their roofline shows.
+    const sections = this.db.listSections();
+    const looks = new Map(this.db.listLooks().map((l) => [l.id, l]));
+    const sectionSegments: Record<string, SegmentLook> = {};
+    for (const sec of sections) {
+      const sh = showing[sec.rooflineId];
+      const own = sh && sh.source !== 'try' && sh.segment ? looks.get(sh.lookId ?? '')?.sections?.[sec.id] : undefined;
+      if (own) sectionSegments[sec.id] = own;
+    }
     const controller = this.db.getController();
     const transition = this.currentTransition(settings.transition);
     return compileState({
@@ -301,6 +310,8 @@ export class Engine extends EventEmitter<EngineEvents> {
       transition,
       maxSegments: controller?.maxSegments ?? 32,
       wledVersion: controller?.version ?? null,
+      sections,
+      sectionSegments,
     });
   }
 

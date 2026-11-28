@@ -93,6 +93,8 @@ export interface Look {
   segments: Record<string, SegmentLook>;
   /** rooflineId -> rooflineId it copies ("Same as upper"). */
   sameAs: Record<string, string>;
+  /** sectionId -> its own look over that stretch (e.g. a different color on each gable). */
+  sections?: Record<string, SegmentLook>;
 }
 
 export type OrderMode = 'in-order' | 'shuffle';

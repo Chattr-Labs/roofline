@@ -29,6 +29,7 @@ const MIGRATIONS: string[] = [
   CREATE TABLE schedule_rule (id TEXT PRIMARY KEY, priority INTEGER NOT NULL, target TEXT NOT NULL, match TEXT NOT NULL, enabled INTEGER NOT NULL, color TEXT NOT NULL);
   CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `,
+  `ALTER TABLE look ADD COLUMN sections TEXT NOT NULL DEFAULT '{}';`,
 ];
 
 export type Db = ReturnType<typeof openDb>;
@@ -194,14 +195,15 @@ export function openDb(path: string) {
         name: String(r.name),
         segments: JSON.parse(String(r.segments)),
         sameAs: JSON.parse(String(r.same_as)),
+        sections: JSON.parse(String(r.sections ?? '{}')),
       }));
     },
     saveLook(l: Look) {
       const ord = (db.prepare('SELECT COALESCE(MAX(ord), 0) + 1 AS n FROM look').get() as { n: number }).n;
       db.prepare(
-        `INSERT INTO look (id, name, segments, same_as, ord) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET name=excluded.name, segments=excluded.segments, same_as=excluded.same_as`,
-      ).run(l.id, l.name, JSON.stringify(l.segments), JSON.stringify(l.sameAs), ord);
+        `INSERT INTO look (id, name, segments, same_as, sections, ord) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET name=excluded.name, segments=excluded.segments, same_as=excluded.same_as, sections=excluded.sections`,
+      ).run(l.id, l.name, JSON.stringify(l.segments), JSON.stringify(l.sameAs), JSON.stringify(l.sections ?? {}), ord);
     },
     deleteLook(id: string) {
       db.prepare('DELETE FROM look WHERE id = ?').run(id);

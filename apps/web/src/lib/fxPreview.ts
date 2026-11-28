@@ -9,6 +9,7 @@ import {
   toWledPaletteFile,
   type Palette,
   type Roofline,
+  type Section,
   type SegmentLook,
   type WledSegmentOut,
 } from '@roofline/shared';
@@ -144,15 +145,23 @@ class FxPreview {
 export const fxPreview = new FxPreview();
 
 /** Compile looks into preview segments for rooflines (relative LED positions as on the controller). */
-export function previewSegments(segments: Record<string, SegmentLook | null | undefined>, rooflines: Roofline[], palettes: Palette[]): WledSegmentOut[] {
+export function previewSegments(
+  segments: Record<string, SegmentLook | null | undefined>,
+  rooflines: Roofline[],
+  palettes: Palette[],
+  sections: Section[] = [],
+  sectionSegments: Record<string, SegmentLook | null | undefined> = {},
+): WledSegmentOut[] {
   const { state } = compileState({
+    sections,
+    sectionSegments,
     rooflines,
     segments,
     palettes: palettes.map((p, i) => ({ ...p, deviceSlot: i })),
     power: true,
     brightness: 255,
     transition: 0,
-    maxSegments: rooflines.length,
+    maxSegments: 16,
     wledVersion: FX_VERSION,
   });
   return state.seg.filter((s): s is WledSegmentOut => 'fx' in s);

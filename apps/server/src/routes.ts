@@ -207,7 +207,10 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
     const sameAs: Record<string, string> = {};
     for (const [k, v] of Object.entries(b.sameAs ?? {})) if (rooflineIds.has(k) && rooflineIds.has(v) && k !== v) sameAs[k] = v;
     if (Object.keys(segments).length === 0) throw new HttpError(400, 'A look needs at least one roofline');
-    const look: Look = { id: typeof b.id === 'string' && b.id ? b.id : db.newId(), name: str(b.name, 'name', 80), segments, sameAs };
+    const sectionIds = new Set(db.listSections().map((x) => x.id));
+    const sections: Record<string, SegmentLook> = {};
+    for (const [k, v] of Object.entries(b.sections ?? {})) if (sectionIds.has(k)) sections[k] = cleanSegment(v);
+    const look: Look = { id: typeof b.id === 'string' && b.id ? b.id : db.newId(), name: str(b.name, 'name', 80), segments, sameAs, sections };
     db.saveLook(look);
     await engine.apply('look saved');
     return reply.send({ look, snapshot: engine.snapshot() });

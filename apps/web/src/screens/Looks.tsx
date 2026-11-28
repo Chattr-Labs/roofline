@@ -159,7 +159,7 @@ function LookEditor({
       // Fill in every roofline so the editor has something to show.
       const segments: Record<string, SegmentLook> = {};
       for (const r of rooflines) segments[r.id] = look.segments[r.id] ?? resolveLookSegment(look, r.id, rooflines);
-      return { ...look, segments };
+      return { ...look, segments, sections: { ...(look.sections ?? {}) } };
     }
     // "Use in look" on the Effects screen hands over a segment to start from.
     let seg = defaultSegmentLook();
@@ -178,12 +178,19 @@ function LookEditor({
       segments[r.id] = { ...seg };
       if (r.id !== first?.id && first) sameAs[r.id] = first.id;
     }
-    return { id: '', name: '', segments, sameAs };
+    return { id: '', name: '', segments, sameAs, sections: {} };
   }, [look, rooflines, first]);
   const [draft, setDraft] = useState<Look>(initial);
   const [preview, setPreview] = useState(false);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
 
+  const setSection = (sid: string, seg: SegmentLook | null) =>
+    setDraft((d) => {
+      const sections = { ...(d.sections ?? {}) };
+      if (seg) sections[sid] = seg;
+      else delete sections[sid];
+      return { ...d, sections };
+    });
   const setSeg = (rid: string, patch: Partial<SegmentLook>) => setDraft((d) => ({ ...d, segments: { ...d.segments, [rid]: { ...d.segments[rid], ...patch } } }));
   const setSame = (rid: string, same: boolean) =>
     setDraft((d) => {
@@ -204,6 +211,7 @@ function LookEditor({
     const segments: Record<string, SegmentLook> = {};
     for (const [rid, s] of Object.entries(draft.segments)) if (!draft.sameAs[rid]) segments[rid] = s;
     body.segments = segments;
+    body.sections = draft.sections ?? {};
     try {
       const r = await call<{ look: Look }>('POST', '/api/looks', body);
       onDone(r.look.id);
@@ -219,7 +227,7 @@ function LookEditor({
   return (
     <div className="panel">
       <h3>{look ? 'Edit look' : 'New look'}</h3>
-      {preview && <LiveHouse sparse preview={lookSegments(draft, rooflines)} />}
+      {preview && <LiveHouse sparse preview={lookSegments(draft, rooflines)} previewSections={draft.sections} />}
       <Field label="Name">{(fid) => <input id={fid} className="input" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Candy cane over warm white" />}</Field>
       {rooflines.map((r, i) => (
         <div key={r.id} className="stack" style={{ gap: 10 }}>
@@ -231,6 +239,26 @@ function LookEditor({
             </label>
           )}
           {!draft.sameAs[r.id] && <SegmentEditor seg={draft.segments[r.id]} onChange={(p) => setSeg(r.id, p)} ctx={ctx} palettes={snap.palettes} showBuiltins={showBuiltins} />}
+          {snap.sections
+            .filter((sec) => sec.rooflineId === r.id)
+            .map((sec) => {
+              const own = draft.sections?.[sec.id];
+              return (
+                <div key={sec.id} className="stack" style={{ gap: 10, paddingLeft: 12, borderLeft: '2px solid var(--border)' }}>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={!!own}
+                      onChange={(e) => setSection(sec.id, e.target.checked ? { ...resolveLookSegment(draft, r.id, rooflines) } : null)}
+                    />
+                    {sec.name}: its own look
+                  </label>
+                  {own && (
+                    <SegmentEditor seg={own} onChange={(p) => setSection(sec.id, { ...own, ...p })} ctx={ctx} palettes={snap.palettes} showBuiltins={showBuiltins} />
+                  )}
+                </div>
+              );
+            })}
         </div>
       ))}
       <div className="row" style={{ gap: 10, marginTop: 8 }}>
@@ -388,7 +416,7 @@ function SegmentEditor({
               </label>
             );
           })}
-          <Slider255 label="Brightness of this roofline" value={seg.bri} onChange={(n) => onChange({ bri: Math.max(1, n) })} />
+          <Slider255 label="Brightness" value={seg.bri} onChange={(n) => onChange({ bri: Math.max(1, n) })} />
           <div className="row" style={{ gap: 10 }}>
             <span className="swatch" style={{ width: '100%', height: 10, background: segmentSwatch(seg, ctx) }} />
           </div>

@@ -226,3 +226,53 @@ describe('parseFxData', () => {
     expect(p.defaults).toMatchObject({ ix: 112, c1: 0, o1: 1 });
   });
 });
+
+describe('sections with their own look', () => {
+  const sections = [
+    { id: 'left', rooflineId: 'upper', name: 'Left gable', first: 442, last: 499 },
+    { id: 'peak', rooflineId: 'upper', name: 'Front peak', first: 600, last: 699 },
+  ];
+  const green = defaultSegmentLook({ colors: [[0, 255, 0], [0, 0, 0], [0, 0, 0]] });
+  const blue = defaultSegmentLook({ colors: [[0, 0, 255], [0, 0, 0], [0, 0, 0]] });
+
+  it('splits a roofline around its sections, in LED order', () => {
+    const { state, warnings } = compileState({ ...base, segments: { upper: chase, lower: warm }, sections, sectionSegments: { left: green, peak: blue } });
+    expect(warnings).toEqual([]);
+    const segs = state.seg.filter((s) => 'fx' in s) as WledSegmentOut[];
+    expect(segs.map((s) => [s.start, s.stop, s.n])).toEqual([
+      [0, 442, 'Lower'],
+      [442, 500, 'Left gable'],
+      [500, 600, 'Upper'],
+      [600, 700, 'Front peak'],
+      [700, 829, 'Upper'],
+    ]);
+    expect(segs[1].col[0]).toEqual([0, 255, 0]);
+    expect(segs[2].fx).toBe(28);
+    expect(segs.map((s) => s.id)).toEqual([0, 1, 2, 3, 4]);
+    expect(state.seg).toHaveLength(32);
+  });
+
+  it('ignores sections without their own look', () => {
+    const { state } = compileState({ ...base, segments: { upper: chase, lower: warm }, sections, sectionSegments: {} });
+    expect(state.seg.filter((s) => 'fx' in s)).toHaveLength(2);
+  });
+
+  it('keeps a dark roofline dark, sections included', () => {
+    const { state } = compileState({ ...base, segments: { lower: warm }, sections, sectionSegments: { left: green } });
+    const segs = state.seg.filter((s) => 'fx' in s) as WledSegmentOut[];
+    expect(segs.filter((s) => s.start >= 442).every((s) => !s.on)).toBe(true);
+  });
+
+  it('skips overlapping sections with a warning', () => {
+    const overlap = [...sections, { id: 'bad', rooflineId: 'upper', name: 'Overlap', first: 480, last: 520 }];
+    const { warnings } = compileState({ ...base, segments: { upper: chase }, sections: overlap, sectionSegments: { left: green, bad: blue } });
+    expect(warnings[0]).toMatch(/overlaps/);
+  });
+
+  it('falls back to whole rooflines when sections exceed the segment limit', () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ id: `s${i}`, rooflineId: 'upper', name: `S${i}`, first: 442 + i * 15, last: 442 + i * 15 + 5 }));
+    const { state, warnings } = compileState({ ...base, segments: { upper: chase, lower: warm }, sections: many, sectionSegments: Object.fromEntries(many.map((m) => [m.id, green])) });
+    expect(warnings.some((w) => /Too many sections/.test(w))).toBe(true);
+    expect(state.seg.filter((s) => 'fx' in s)).toHaveLength(2);
+  });
+});

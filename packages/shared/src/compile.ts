@@ -6,7 +6,7 @@
 // - Every segment id Roofline does not use is sent with stop: 0 so it is removed.
 // - No preset ids, no reliance on "selected" segments.
 
-import type { Look, Palette, RGB, Roofline, SegmentLook } from './types.ts';
+import type { Look, Palette, RGB, Roofline, Section, SegmentLook } from './types.ts';
 import {
   PAL_COLORS_ONLY,
   customPaletteId,
@@ -96,6 +96,10 @@ export interface CompileInput {
   /** info.leds.maxseg; ids at or above rooflines.length up to this are deleted. */
   maxSegments: number;
   wledVersion: string | null;
+  /** Named sections (absolute LED ranges inside a roofline). */
+  sections?: Section[];
+  /** sectionId -> its own look, overriding its roofline over that range. */
+  sectionSegments?: Record<string, SegmentLook | null | undefined>;
 }
 
 export interface CompileResult {
@@ -117,8 +121,41 @@ export function compileState(input: CompileInput): CompileResult {
   const paletteById = new Map(input.palettes.map((p) => [p.id, p]));
   const seg: Array<WledSegmentOut | WledSegmentDelete> = [];
 
-  ordered.forEach((r, id) => {
-    const look = input.segments[r.id] ?? OFF_SEGMENT;
+  // Each roofline becomes one WLED segment, or several when sections have their own look:
+  // the roofline's look fills the gaps, each overriding section gets its own segment.
+  const pieces: Array<{ start: number; stop: number; look: SegmentLook; name: string; owner: string }> = [];
+  for (const r of ordered) {
+    const base = input.segments[r.id] ?? OFF_SEGMENT;
+    const end = r.start + r.count;
+    const overrides = (input.sections ?? [])
+      .filter((sec) => sec.rooflineId === r.id && input.sectionSegments?.[sec.id])
+      .map((sec) => ({ sec, start: Math.max(r.start, sec.first), stop: Math.min(end, sec.last + 1) }))
+      .filter((o) => o.stop > o.start)
+      .sort((a, b) => a.start - b.start);
+    let cursor = r.start;
+    for (const o of overrides) {
+      if (o.start < cursor) {
+        warnings.push(`${r.name}: section "${o.sec.name}" overlaps another section and was skipped`);
+        continue;
+      }
+      if (o.start > cursor) pieces.push({ start: cursor, stop: o.start, look: base, name: r.name, owner: r.name });
+      // A roofline switched off keeps its sections off too.
+      const own = base.on ? (input.sectionSegments![o.sec.id] as SegmentLook) : base;
+      pieces.push({ start: o.start, stop: o.stop, look: own, name: o.sec.name, owner: r.name });
+      cursor = o.stop;
+    }
+    if (cursor < end || overrides.length === 0) pieces.push({ start: cursor, stop: end, look: base, name: r.name, owner: r.name });
+  }
+  const limit = Math.max(input.maxSegments, ordered.length);
+  if (pieces.length > limit) {
+    warnings.push(`Too many sections for the controller (${pieces.length} segments, limit ${limit}); section colors are left out`);
+    pieces.length = 0;
+    for (const r of ordered) pieces.push({ start: r.start, stop: r.start + r.count, look: input.segments[r.id] ?? OFF_SEGMENT, name: r.name, owner: r.name });
+  }
+
+  pieces.forEach((piece, id) => {
+    const look = piece.look;
+    const r = { name: piece.owner };
     let pal = PAL_COLORS_ONLY;
     let colors = look.colors;
     if (look.source.kind === 'builtin') {
@@ -136,8 +173,8 @@ export function compileState(input: CompileInput): CompileResult {
     }
     seg.push({
       id,
-      start: r.start,
-      stop: r.start + r.count,
+      start: piece.start,
+      stop: piece.stop,
       grp: 1,
       spc: 0,
       of: 0,
@@ -162,16 +199,16 @@ export function compileState(input: CompileInput): CompileResult {
       si: 0,
       m12: 0,
       bm: 0,
-      n: r.name,
+      n: piece.name,
     });
   });
 
-  for (let id = ordered.length; id < Math.max(input.maxSegments, ordered.length); id++) {
+  for (let id = pieces.length; id < Math.max(input.maxSegments, pieces.length); id++) {
     seg.push({ id, stop: 0 });
   }
 
   const bri = clampByte(input.brightness);
-  const anyOn = ordered.some((r) => (input.segments[r.id] ?? OFF_SEGMENT).on);
+  const anyOn = pieces.some((p) => p.look.on);
   return {
     state: {
       on: input.power && bri > 0 && anyOn,

@@ -194,11 +194,14 @@ export function LiveHouse({
   sparse,
   maxHeight,
   preview,
+  previewSections,
 }: {
   sparse?: boolean;
   maxHeight?: number;
   /** Show these segments simulated instead of the live lights. */
   preview?: Record<string, SegmentLook | null | undefined> | null;
+  /** sectionId -> own look, for the previewed look. */
+  previewSections?: Record<string, SegmentLook> | null;
 }) {
   const { snap, liveRef, liveAt, subscribeLive } = useStore();
   const ctx = usePreviewCtx();
@@ -206,14 +209,16 @@ export function LiveHouse({
   useEffect(() => subscribeLive(), [subscribeLive]);
   const s = snap!;
   const ledCount = totalLeds(s.rooflines, s.controller.ledCount);
-  const scheduled = useMemo(() => {
+  const { scheduled, scheduledSections } = useMemo(() => {
     const out: Record<string, SegmentLook | null> = {};
+    const secs: Record<string, SegmentLook> = {};
     for (const r of s.rooflines) {
       const look = s.looks.find((l) => l.id === s.showing[r.id]?.lookId);
       out[r.id] = look ? resolveLookSegment(look, r.id, s.rooflines) : null;
       if (s.runtime.dark?.includes(r.id)) out[r.id] = null;
+      for (const sec of s.sections) if (sec.rooflineId === r.id && look?.sections?.[sec.id]) secs[sec.id] = look.sections[sec.id];
     }
-    return out;
+    return { scheduled: out, scheduledSections: secs };
   }, [s]);
   const buf = useRef<Uint8Array | undefined>(undefined);
   // WLED's real effects (WebAssembly) render the preview; the approximation is a fallback.
@@ -221,8 +226,9 @@ export function LiveHouse({
   const simulated = preview ?? scheduled;
   useEffect(() => fxPreview.setPalettes(s.palettes), [s.palettes, slot.ready]);
   useEffect(() => {
-    if (slot.id) fxPreview.setSegments(slot.id, previewSegments(simulated, s.rooflines, s.palettes));
-  }, [slot.id, slot.ready, simulated, s.rooflines, s.palettes]);
+    const secs = preview ? (previewSections ?? {}) : scheduledSections;
+    if (slot.id) fxPreview.setSegments(slot.id, previewSegments(simulated, s.rooflines, s.palettes, s.sections, secs));
+  }, [slot.id, slot.ready, simulated, s.rooflines, s.palettes, s.sections, preview, previewSections, scheduledSections]);
   const stateRef = useRef({ preview, scheduled, ctx, s, ledCount, slot: slot.id });
   stateRef.current = { preview, scheduled, ctx, s, ledCount, slot: slot.id };
   const source: FrameSource = useCallback(
