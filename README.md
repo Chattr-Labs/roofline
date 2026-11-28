@@ -7,6 +7,14 @@ nothing carries over from the last look.
 
 Roofline is not an official WLED product.
 
+![Tonight: the lights on a picture of the house, one-tap looks](docs/screenshots/tonight.png)
+
+| Looks and palettes | Schedule |
+| --- | --- |
+| ![Looks](docs/screenshots/looks.png) | ![Schedule](docs/screenshots/schedule.png) |
+| **Playlists** | **Effects** |
+| ![Playlists](docs/screenshots/playlists.png) | ![Effects](docs/screenshots/effects.png) |
+
 ## What it does
 
 - **Tonight**: see the lights on a picture of your house, pick a look for both rooflines or just
@@ -105,6 +113,10 @@ pnpm build       # web app into apps/web/dist, served by the server
 The server and shared code run directly on Node's TypeScript type stripping; there is no build
 step outside the web app. See [HANDOFF.md](HANDOFF.md) for the design rationale, data model and
 what was verified on real hardware.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
