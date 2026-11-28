@@ -41,7 +41,7 @@ pnpm dev            # server with a built-in mock WLED controller + Vite
 pnpm dev --host     # same, reachable from other devices on your network
 ```
 
-Without `pnpm build:fx` everything still runs in development, with approximate effect previews.
+Without `pnpm build:fx`, `pnpm dev` and `pnpm test` still work (previews fall back to an approximation and the WebAssembly tests are skipped), but `pnpm build` needs it.
 
 Open http://localhost:5173. The mock controller starts with sample looks, palettes, a schedule,
 a playlist and a sample map, and has a simulated camera so the whole scan can be tried on a
