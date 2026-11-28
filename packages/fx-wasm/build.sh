@@ -4,6 +4,8 @@
 #   ./build.sh          -> dist/wled-fx.mjs + dist/wled-fx.wasm
 #   ./build.sh native   -> build/native/libwledfx.a (for native tests)
 set -euo pipefail
+# Emscripten 7.0.1, pinned by digest so the build is reproducible.
+EMSDK_IMAGE="${EMSDK_IMAGE:-emscripten/emsdk@sha256:73aece2e0ab748487945ad117b79fc4d277e9f656e54fc800a9b1a0a6562715b}"
 cd "$(dirname "$0")"
 [ -f wled/wled00/FX.cpp ] || git submodule update --init --depth 1 wled
 
@@ -35,6 +37,6 @@ echo "em++ $(echo $CXXFLAGS $FILES $EMFLAGS) -o dist/wled-fx.mjs" > build/emcc.s
 if command -v em++ >/dev/null; then
   bash build/emcc.sh
 else
-  docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/src -w /src emscripten/emsdk:latest bash build/emcc.sh
+  docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD":/src -w /src "$EMSDK_IMAGE" bash build/emcc.sh
 fi
 ls -la dist/
