@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>House preview</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="position: relative; width: 100%; aspect-ratio: 2 / 1; background: #0B0E13; border-radius: 12px; overflow: hidden">
+<svg viewBox="0 0 100 50" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; inset: 0; width: 100%; height: 100%">
+<rect width="100" height="50" fill="#0B0E13"></rect>
+<rect y="44" width="100" height="6" fill="#10151B"></rect>
+<polygon points="24,13 35,5 46,13 54,13 67,3 80,13 80,30 24,30" fill="#19202A"></polygon>
+<polygon points="5,30 16,23 27,30 60,30 71,24 82,30 95,30 95,44 5,44" fill="#1E2631"></polygon>
+<rect x="31" y="15" width="8" height="9" fill="#2A3442"></rect>
+<rect x="62" y="14" width="10" height="10" fill="#2A3442"></rect>
+<rect x="9" y="33" width="15" height="11" fill="#252E3A"></rect>
+<rect x="36" y="34" width="9" height="7" fill="#2A3442"></rect>
+<rect x="50" y="33" width="5" height="11" fill="#2F3A49"></rect>
+<rect x="66" y="33" width="10" height="8" fill="#2A3442"></rect>
+<rect x="86" y="34" width="6" height="7" fill="#2A3442"></rect>
+</svg>
+<sc-for list="{{pixels}}" as="p" hint-placeholder-count="0">
+<span style="position: absolute; left: {{p.x}}%; top: {{p.y}}%; width: {{p.s}}px; height: {{p.s}}px; transform: translate(-50%, -50%); border-radius: 50%; background: {{p.c}}; box-shadow: 0 0 8px 1px {{p.g}}"></span>
+</sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"upper":{"editor":"enum","options":["warm","candy","game","harvest","off"],"default":"candy"},"lower":{"editor":"enum","options":["warm","candy","game","harvest","off"],"default":"warm"},"mode":{"editor":"enum","options":["lights","map"],"default":"lights"},"sparse":{"editor":"boolean","default":false},"$preview":{"width":800,"height":400}}'>
+class Component extends DCLogic {
+  along(pts, n) {
+    const lens = []; let total = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+      lens.push(l); total += l;
+    }
+    const out = [];
+    for (let k = 0; k < n; k++) {
+      let d = total * k / (n - 1), i = 0;
+      while (i < lens.length - 1 && d > lens[i]) { d -= lens[i]; i++; }
+      const t = lens[i] ? d / lens[i] : 0;
+      out.push([pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t]);
+    }
+    return out;
+  }
+  color(look, i) {
+    if (look === 'candy') return Math.floor(i / 3) % 2 ? '#FFFFFF' : '#FF3B30';
+    if (look === 'game') return Math.floor(i / 4) % 2 ? '#FFFFFF' : '#3D7BFF';
+    if (look === 'harvest') return ['#FF8A1F', '#FFC34D', '#E5482E'][Math.floor(i / 2) % 3];
+    if (look === 'off') return '#39424F';
+    return '#FFD9A0';
+  }
+  renderVals() {
+    const upper = this.props.upper ?? 'candy', lower = this.props.lower ?? 'warm';
+    const map = (this.props.mode ?? 'lights') === 'map';
+    const sparse = this.props.sparse === true || this.props.sparse === 'true';
+    const rows = [
+      { pts: [[24, 13], [35, 5], [46, 13], [54, 13], [67, 3], [80, 13]], n: sparse ? 34 : 64, look: upper, mapC: '#6CB6FF', miss: [27, 31] },
+      { pts: [[5, 30], [16, 23], [27, 30], [60, 30], [71, 24], [82, 30], [95, 30]], n: sparse ? 46 : 90, look: lower, mapC: '#F5B544', miss: [-1, -1] }
+    ];
+    const pixels = [];
+    rows.forEach((r) => this.along(r.pts, r.n).forEach((p, i) => {
+      const missing = map && !sparse && i >= r.miss[0] && i <= r.miss[1];
+      const c = map ? (missing ? '#FF6B6B' : r.mapC) : this.color(r.look, i);
+      pixels.push({ x: p[0], y: p[1] * 2, c: c, g: map || r.look === 'off' ? 'transparent' : c, s: sparse ? 4 : 5 });
+    }));
+    return { pixels: pixels };
+  }
+}
+</script>
+</body>
+</html>

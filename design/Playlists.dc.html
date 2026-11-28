@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Playlists</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1216}
+a{color:#6CB6FF}a:hover{color:#9CCEFF}
+button,input,select{font:inherit}
+button{cursor:pointer}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #0F1216; color: #E8EAED; font-family: Inter, system-ui, sans-serif; font-size: 15px">
+<nav style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; padding: 14px 28px; border-bottom: 1px solid #262D37">
+<span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 20px">Roofline</span>
+<div style="display: flex; flex-wrap: wrap; gap: 4px">
+<a href="Main.dc.html" style="padding: 10px 14px; border-radius: 8px; color: #B6BEC9; text-decoration: none">Tonight</a>
+<a href="Looks.dc.html" style="padding: 10px 14px; border-radius: 8px; background: #222933; color: #E8EAED; text-decoration: none; font-weight: 500">Looks</a>
+<a href="Schedule.dc.html" style="padding: 10px 14px; border-radius: 8px; color: #B6BEC9; text-decoration: none">Schedule</a>
+<a href="MapReview.dc.html" style="padding: 10px 14px; border-radius: 8px; color: #B6BEC9; text-decoration: none">Map</a>
+</div>
+</nav>
+<div style="max-width: 1360px; margin: 0 auto; padding: 24px 28px; display: flex; flex-wrap: wrap; gap: 24px; box-sizing: border-box">
+<main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 14px"><a href="Looks.dc.html" style="padding: 10px 0; text-decoration: none">Looks</a><span style="padding: 10px 0; color: #E8EAED; font-weight: 600">Playlists</span><a href="Effects.dc.html" style="padding: 10px 0; text-decoration: none">Effects</a></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 28px">Playlists</h1>
+<button style="min-height: 44px; padding: 0 16px; border: 0; border-radius: 10px; background: #F5B544; color: #1A1300; font-weight: 600">New playlist</button>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<button style="min-height: 44px; padding: 0 16px; border: 1px solid #F5B544; border-radius: 999px; background: #2A2413; color: #F5B544; font-weight: 600">Fall rotation</button>
+<button style="min-height: 44px; padding: 0 16px; border: 1px solid #39424F; border-radius: 999px; background: transparent; color: #E8EAED">Christmas rotation</button>
+<button style="min-height: 44px; padding: 0 16px; border: 1px solid #39424F; border-radius: 999px; background: transparent; color: #E8EAED">Party</button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px"><label for="pl-name" style="color: #B6BEC9; font-size: 13px">Name</label><input id="pl-name" type="text" defaultValue="Fall rotation" style="min-height: 44px; max-width: 420px; padding: 0 12px; border: 1px solid #39424F; border-radius: 8px; background: #171B21; color: #E8EAED"></div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span style="color: #B6BEC9; font-size: 13px">One cycle, 20 minutes</span>
+<div role="img" aria-label="Timeline of one cycle: Harvest 10 minutes, Game day 5 minutes, Warm white 5 minutes" style="display: flex; gap: 3px; height: 22px">
+<span style="flex: 10; border-radius: 6px; background: linear-gradient(90deg, #FF8A1F 0 33%, #FFC34D 33% 66%, #E5482E 66%)"></span>
+<span style="flex: 5; border-radius: 6px; background: linear-gradient(90deg, #3D7BFF 0 50%, #FFFFFF 50%)"></span>
+<span style="flex: 5; border-radius: 6px; background: #FFD9A0"></span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<sc-for list="{{steps}}" as="s" hint-placeholder-count="3">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px; border: 1px solid {{s.ring}}; border-radius: 12px; background: #171B21">
+<span style="flex: none; width: 24px; color: #9AA3AF; font-weight: 600">{{s.n}}</span>
+<span style="flex: none; width: 64px; height: 14px; border-radius: 7px; background: {{s.sw}}"></span>
+<span style="flex: 1 1 160px; font-weight: 600">{{s.label}}</span>
+<span style="color: #B6BEC9">{{s.mins}}</span>
+<button onClick="{{ s.pick }}" style="min-height: 44px; padding: 0 14px; border: 1px solid #39424F; border-radius: 10px; background: transparent; color: #E8EAED; font-weight: 500">Preview</button>
+</div>
+</sc-for>
+<button style="align-self: flex-start; min-height: 44px; padding: 0 16px; border: 1px dashed #39424F; border-radius: 10px; background: transparent; color: #E8EAED">Add a look</button>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 6px"><label for="pl-order" style="color: #B6BEC9; font-size: 13px">Order</label><select id="pl-order" style="min-height: 44px; padding: 0 8px; border: 1px solid #39424F; border-radius: 8px; background: #171B21; color: #E8EAED"><option>In order</option><option>Shuffle</option></select></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><label for="pl-fade" style="color: #B6BEC9; font-size: 13px">Change between looks</label><select id="pl-fade" style="min-height: 44px; padding: 0 8px; border: 1px solid #39424F; border-radius: 8px; background: #171B21; color: #E8EAED"><option>Fade over 2 seconds</option><option>Cut</option></select></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><label for="pl-end" style="color: #B6BEC9; font-size: 13px">When it finishes</label><select id="pl-end" style="min-height: 44px; padding: 0 8px; border: 1px solid #39424F; border-radius: 8px; background: #171B21; color: #E8EAED"><option>Repeat until lights off</option><option>Stay on the last look</option></select></div>
+</div>
+</main>
+<aside style="flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding: 20px; border: 1px solid #262D37; border-radius: 12px; background: #171B21; box-sizing: border-box">
+<div style="display: flex; flex-direction: column; gap: 4px"><span style="color: #B6BEC9; font-size: 13px">Previewing on your house</span><span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 20px">{{current}}</span></div>
+<dc-import name="House" upper="{{ shown }}" lower="{{ shown }}" sparse="{{ true }}" hint-size="100%,190px"></dc-import>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<button onClick="{{ next }}" style="min-height: 48px; border: 1px solid #39424F; border-radius: 10px; background: transparent; color: #E8EAED; font-weight: 500">Next look</button>
+<button style="min-height: 48px; border: 1px solid #39424F; border-radius: 10px; background: transparent; color: #E8EAED; font-weight: 500">Play at 10x speed</button>
+</div>
+<button style="min-height: 48px; border: 0; border-radius: 10px; background: #F5B544; color: #1A1300; font-weight: 600">Save playlist</button>
+<p style="margin: 0; color: #9AA3AF; font-size: 13px; line-height: 1.5">A playlist can go anywhere a look can: on Tonight, on the Schedule, and in the Home Assistant list.</p>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const sel = (this.state || {}).sel || 0;
+    const defs = [
+      { id: 'harvest', label: 'Harvest', mins: '10 minutes', sw: 'linear-gradient(90deg, #FF8A1F 0 33%, #FFC34D 33% 66%, #E5482E 66%)' },
+      { id: 'game', label: 'Game day', mins: '5 minutes', sw: 'linear-gradient(90deg, #3D7BFF 0 25%, #FFFFFF 25% 50%, #3D7BFF 50% 75%, #FFFFFF 75%)' },
+      { id: 'warm', label: 'Warm white', mins: '5 minutes', sw: '#FFD9A0' }
+    ];
+    return {
+      shown: defs[sel].id,
+      current: defs[sel].label,
+      next: () => this.setState({ sel: (sel + 1) % defs.length }),
+      steps: defs.map((d, i) => ({
+        n: String(i + 1), label: d.label, mins: d.mins, sw: d.sw,
+        ring: i === sel ? '#F5B544' : '#262D37',
+        pick: () => this.setState({ sel: i })
+      }))
+    };
+  }
+}
+</script>
+</body>
+</html>

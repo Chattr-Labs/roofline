@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tonight</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1216}
+a{color:#6CB6FF}a:hover{color:#9CCEFF}
+button{font:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #0F1216; color: #E8EAED; font-family: Inter, system-ui, sans-serif; font-size: 15px">
+<nav style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; padding: 14px 28px; border-bottom: 1px solid #262D37">
+<span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 20px">Roofline</span>
+<div style="display: flex; flex-wrap: wrap; gap: 4px">
+<a href="Main.dc.html" style="padding: 10px 14px; border-radius: 8px; background: #222933; color: #E8EAED; text-decoration: none; font-weight: 500">Tonight</a>
+<a href="Looks.dc.html" style="padding: 10px 14px; border-radius: 8px; color: #B6BEC9; text-decoration: none">Looks</a>
+<a href="Schedule.dc.html" style="padding: 10px 14px; border-radius: 8px; color: #B6BEC9; text-decoration: none">Schedule</a>
+<a href="MapReview.dc.html" style="padding: 10px 14px; border-radius: 8px; color: #B6BEC9; text-decoration: none">Map</a>
+</div>
+<span style="margin-left: auto; display: flex; align-items: center; gap: 8px; color: #B6BEC9; font-size: 13px"><span style="width: 8px; height: 8px; border-radius: 50%; background: #5BD68A"></span>WLED controller online</span>
+</nav>
+<div style="max-width: 1360px; margin: 0 auto; padding: 24px 28px; display: flex; flex-wrap: wrap; gap: 24px; box-sizing: border-box">
+<main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px">
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 28px">Tonight</h1>
+<span style="color: #B6BEC9; font-size: 14px">On at sunset, off at 11:00 PM</span>
+</div>
+<dc-import name="House" upper="{{ upperLook }}" lower="{{ lowerLook }}" hint-size="100%,420px"></dc-import>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+<div style="padding: 16px; border: 1px solid #262D37; border-radius: 12px; background: #171B21; display: flex; flex-direction: column; gap: 6px">
+<span style="color: #B6BEC9; font-size: 13px">Upper roofline</span>
+<span style="font-weight: 600; font-size: 17px">{{upperName}}</span>
+</div>
+<div style="padding: 16px; border: 1px solid #262D37; border-radius: 12px; background: #171B21; display: flex; flex-direction: column; gap: 6px">
+<span style="color: #B6BEC9; font-size: 13px">Lower roofline</span>
+<span style="font-weight: 600; font-size: 17px">{{lowerName}}</span>
+</div>
+</div>
+<p style="margin: 0; color: #9AA3AF; font-size: 13px; line-height: 1.5">Every change sends the complete state for both rooflines to WLED, so nothing carries over from the last look.</p>
+</main>
+<aside style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 20px; padding: 20px; border: 1px solid #262D37; border-radius: 12px; background: #171B21; box-sizing: border-box">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span style="color: #B6BEC9; font-size: 13px">Apply to</span>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 10px; background: #0F1216">
+<sc-for list="{{targets}}" as="t" hint-placeholder-count="3">
+<button onClick="{{ t.pick }}" style="min-height: 44px; border: 0; border-radius: 7px; background: {{t.bg}}; color: {{t.fg}}; font-weight: 500">{{t.label}}</button>
+</sc-for>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<span style="color: #B6BEC9; font-size: 13px">Looks</span>
+<sc-for list="{{looks}}" as="l" hint-placeholder-count="4">
+<button onClick="{{ l.pick }}" style="display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px; border: 1px solid {{l.ring}}; border-radius: 10px; background: #1D232B; color: #E8EAED; text-align: left">
+<span style="flex: none; width: 56px; height: 14px; border-radius: 7px; background: {{l.sw}}"></span>
+<span style="font-weight: 500">{{l.label}}</span>
+</button>
+</sc-for>
+<a href="Looks.dc.html" style="padding: 12px 0; font-size: 14px; text-decoration: none">Manage looks and palettes</a>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<label for="bri" style="color: #B6BEC9; font-size: 13px">Brightness</label>
+<input id="bri" type="range" min="0" max="100" defaultValue="60" style="width: 100%; height: 44px; accent-color: #F5B544">
+</div>
+<button style="min-height: 48px; border: 1px solid #39424F; border-radius: 10px; background: transparent; color: #E8EAED; font-weight: 500">Turn lights off</button>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = this.state || {};
+    const target = s.target || 'both', upperLook = s.upperLook || 'candy', lowerLook = s.lowerLook || 'warm';
+    const defs = [
+      { id: 'warm', label: 'Warm white', sw: '#FFD9A0' },
+      { id: 'candy', label: 'Candy cane', sw: 'linear-gradient(90deg, #FF3B30 0 25%, #FFFFFF 25% 50%, #FF3B30 50% 75%, #FFFFFF 75%)' },
+      { id: 'game', label: 'Game day', sw: 'linear-gradient(90deg, #3D7BFF 0 25%, #FFFFFF 25% 50%, #3D7BFF 50% 75%, #FFFFFF 75%)' },
+      { id: 'harvest', label: 'Harvest', sw: 'linear-gradient(90deg, #FF8A1F 0 33%, #FFC34D 33% 66%, #E5482E 66%)' }
+    ];
+    const nameOf = (id) => defs.find((d) => d.id === id).label;
+    const active = (id) => (target !== 'lower' && upperLook === id) || (target !== 'upper' && lowerLook === id);
+    return {
+      upperLook: upperLook, lowerLook: lowerLook, upperName: nameOf(upperLook), lowerName: nameOf(lowerLook),
+      targets: [['both', 'Both'], ['upper', 'Upper'], ['lower', 'Lower']].map((t) => ({
+        label: t[1], bg: target === t[0] ? '#F5B544' : 'transparent', fg: target === t[0] ? '#1A1300' : '#E8EAED',
+        pick: () => this.setState({ target: t[0] })
+      })),
+      looks: defs.map((d) => ({
+        label: d.label, sw: d.sw, ring: active(d.id) ? '#F5B544' : '#2A313B',
+        pick: () => this.setState({ upperLook: target === 'lower' ? upperLook : d.id, lowerLook: target === 'upper' ? lowerLook : d.id })
+      }))
+    };
+  }
+}
+</script>
+</body>
+</html>

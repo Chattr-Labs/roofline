@@ -1,0 +1,320 @@
+# Roofline: hand-off plan
+
+A self-hosted companion web app for WLED. WLED stays on the controller as the backend, unmodified. Roofline owns the looks, palettes, playlists, schedule and pixel map, and pushes complete state to WLED over its API.
+
+This document is written for whoever builds it next, human or coding agent. It is tool-neutral; rename it `AGENTS.md` or `CLAUDE.md` if your agent expects one.
+
+"Roofline" is a working name. Whatever the final name, it must not imply an official WLED product.
+
+---
+
+## 1. Why this exists
+
+The owner runs permanent holiday lights on two rooflines from one WLED controller (a QuinLED Dig-Quad). WLED's own UI causes four recurring problems:
+
+1. Switching effects changes the selected colors (effect defaults, palettes overriding color slots).
+2. Custom palettes cannot be named and sit below dozens of built-ins.
+3. Upper and lower rooflines sometimes split and sometimes don't, because UI edits apply to whichever segments are selected and presets capture that selection.
+4. Presets and playlists are snapshots of live state and are awkward to manage.
+
+The fix is architectural, not cosmetic: **the app is the source of truth, and every apply sends the full state for every segment.** WLED presets and playlists are not used.
+
+## 2. Goals and non-goals
+
+**Goals for v1**
+
+- Named looks, each stating explicitly what the upper and lower roofline do.
+- Named palettes, with WLED's built-ins hidden by default.
+- A preview that draws the lights at their real positions on a photo of the house.
+- Camera scan from a phone to map every pixel's position.
+- A date-based schedule with a fallback look.
+- Home Assistant integration simple enough for a non-technical family member: on/off, pick a look by name, return to schedule.
+- Playlists (ordered looks with durations).
+
+**Goals after v1**
+
+- Effect previews that run without touching the lights, using WLED's own effect code compiled to WebAssembly.
+- Per-section colors (different look on each gable).
+- Multiple controllers and other people's houses.
+
+**Non-goals**
+
+- No WLED firmware fork or usermod.
+- No music sequencing (that is xLights' job).
+- No cloud service or accounts.
+
+## 3. Design reference
+
+The `design/` folder holds the mockups as `.dc.html` files. They are design-canvas source, not runnable app code, but the markup, colors, copy and layout are the spec. Read them before building each screen.
+
+| File | Screen | Notes |
+| --- | --- | --- |
+| `Main.dc.html` | Tonight | House preview, Both / Upper / Lower target, one-tap looks, brightness, off |
+| `Looks.dc.html` | Looks and palettes | Look cards, named palettes, look editor with "Same as upper" |
+| `Effects.dc.html` | Effects | Animated effect grid, on-house preview, "Try on the real lights" |
+| `Playlists.dc.html` | Playlists | Ordered steps, cycle timeline, order / fade / repeat |
+| `Schedule.dc.html` | Schedule | Year strip, date rules by priority, on/off times, Home Assistant hand-off |
+| `Scan.dc.html` | Camera scan (phone) | Step 2 of 3, progress, guidance |
+| `MapReview.dc.html` | Map review | Scanned pixels, unseen-pixel warning, named sections |
+| `HomeAssistant.dc.html` | Home Assistant card | Target experience inside a Home Assistant dashboard |
+| `House.dc.html` | House preview component | Stand-in drawing; the real one draws mapped pixels over a photo |
+
+**Design tokens**
+
+| Token | Value |
+| --- | --- |
+| Background | `#0F1216` |
+| Panel | `#171B21` |
+| Raised control | `#1D232B` |
+| Border / strong border | `#262D37` / `#39424F` |
+| Text / muted / faint | `#E8EAED` / `#B6BEC9` / `#9AA3AF` |
+| Accent (text on accent) | `#F5B544` (`#1A1300`) |
+| Info, upper roofline in map | `#6CB6FF` |
+| OK / danger | `#5BD68A` / `#FF6B6B` |
+| Fonts | Inter (body), Space Grotesk (headings) |
+| Radius | 8 inputs, 10 buttons, 12 cards |
+| Minimum touch target | 44 px |
+
+The look names, dates and counts in the mockups are sample content.
+
+## 4. Architecture
+
+```
+Phone / desktop browser
+        |  HTTPS + WebSocket
+        v
++---------------------------+        MQTT discovery        +----------------+
+|  Roofline server          | <--------------------------> | Home Assistant |
+|  - REST + WS API          |                              +----------------+
+|  - SQLite (looks, map...) |
+|  - Scheduler / playlists  |   HTTP JSON API, WebSocket, DDP (UDP 4048)
+|  - WLED client            | ----------------------------> WLED controller
++---------------------------+
+```
+
+**Recommended stack** (a default, not a requirement):
+
+- TypeScript throughout, pnpm workspace.
+- Server: Node 22, Fastify, better-sqlite3, `ws`, `mqtt`, `suncalc`.
+- Web: React, Vite, plain CSS variables for the tokens above. Canvas 2D for the house preview.
+- Tests: Vitest. A mock WLED server is part of the repo (section 11).
+- Deploy: one Docker image; the server serves the built web app.
+
+One language keeps the contributor barrier low and lets the scan's image processing run in the browser. If the owner prefers another stack, the module boundaries below still apply.
+
+**Repo layout**
+
+```
+roofline/
+  apps/server/        API, scheduler, WLED client, MQTT bridge
+  apps/web/           React app
+  packages/shared/    Types, look-to-WLED compiler, scan decoder (pure functions, well tested)
+  packages/mock-wled/ Fake controller for development and tests
+  packages/fx-wasm/   (later) WLED effects compiled to WebAssembly
+  design/             The .dc.html mockups
+  docker/             Dockerfile, compose.yaml
+  LICENSE             EUPL-1.2
+```
+
+## 5. Data model
+
+SQLite, one file in `/data`. JSON columns are fine for nested config.
+
+| Table | Key fields |
+| --- | --- |
+| `controller` | host, WLED version, LED count, RGB or RGBW, last seen |
+| `roofline` | name ("Upper", "Lower"), first LED index, LED count, order |
+| `section` | roofline, name ("Front peak"), first LED, last LED |
+| `map_point` | LED index, x, y (0 to 1 relative to the photo), estimated flag |
+| `photo` | file path, width, height, taken at |
+| `palette` | name, color stops, device slot (which WLED custom palette it is synced to) |
+| `look` | name, per-roofline config: effect id, palette or colors, speed, intensity, custom sliders, options; `lower_same_as_upper` |
+| `playlist` | name, steps (look, duration), order mode, transition, end behavior |
+| `schedule_rule` | priority, target (look or playlist), date range or recurrence, or Home Assistant trigger |
+| `settings` | on/off times, latitude and longitude, time zone, who owns on/off (app or Home Assistant) |
+| `runtime` | power, brightness, current target, manual override flag |
+
+Rooflines are contiguous LED ranges defined in the app. The app writes them to WLED as segments on every apply; it never trusts the segments it finds there.
+
+## 6. Talking to WLED
+
+Confirm every item in this section against the actual controller before relying on it; WLED's API has changed between 0.14, 0.15 and 16.0.
+
+**Read**
+
+- `GET /json/info` for version, LED count, RGBW.
+- `GET /json/eff`, `/json/pal`, `/json/fxdata` for effect names, palette names and per-effect slider metadata. Cache per firmware version.
+- `GET /json/state` to detect changes made outside Roofline.
+
+**Apply a look**: one `POST /json/state` containing everything:
+
+- `on`, `bri`, `transition`.
+- `seg`: one entry per roofline with explicit `id`, `start`, `stop`, `fx`, `sx`, `ix`, custom sliders, options, `pal`, all three `col` slots, `on`, `bri`, `sel`.
+- Any WLED segment with a higher id than Roofline uses is sent with `stop: 0` so it is removed.
+- Never send a preset id. Never rely on "selected" segments.
+
+This compiler (`look + rooflines -> WLED JSON`) is a pure function in `packages/shared`. It is the heart of the app and needs the most tests.
+
+**Things to verify early**
+
+1. Whether setting `fx` over the API pulls in the effect's defaults, and which flag controls it. Looks must store every slider so defaults never leak in.
+2. How custom palettes are uploaded and numbered on the installed version, and whether a reboot is needed. WLED 16.0 moved custom palettes to ids counting down from 200 and allows many more of them.
+3. For looks of up to three plain colors, the built-in "colors only" style palettes avoid uploading anything. Confirm their ids from `/json/pal`.
+4. The live LED stream on `/ws` (send `{"lv":true}`): message format and frame rate on this version.
+5. Realtime pixel control over DDP: packet format, the realtime timeout, and that WLED returns to its previous state afterward.
+
+**External changes.** If WLED state differs from what Roofline last sent (someone used the WLED UI or Home Assistant's own WLED integration), show "Changed outside Roofline" with a one-tap re-apply. Do not fight it in a loop.
+
+## 7. House preview
+
+- Canvas 2D over the house photo. Each LED is a small radial glow drawn with additive blending at its `map_point`.
+- Before a scan exists, fall back to a schematic: each roofline as a straight row.
+- **Preview source, stage A (v1): live peek.** Subscribe to WLED's live stream and draw the real pixel colors. Accurate with no effect re-implementation, but it shows what the lights are doing now.
+- **Preview source, stage B (after v1): WebAssembly.** See section 12. The canvas renderer takes "an array of RGB values per frame" from either source, so stage B is a drop-in.
+- "Try on the real lights" applies a look temporarily and restores the previous target after 20 seconds.
+
+## 8. Camera scan
+
+The owner wants this in v1. The rooflines have many peaks and valleys, so manual tracing is not acceptable.
+
+**Constraints**
+
+- `getUserMedia` only works over HTTPS (or localhost). The dev deployment needs a real certificate (section 11).
+- Phones auto-adjust exposure. Decode from differences between frames, never from absolute brightness.
+
+**Flow**
+
+1. **Set up** (step 1 of 3): phone on a tripod or other fixed surface after dark, whole house in frame. Capture a background frame with lights off; this becomes the preview photo.
+2. **Scan** (step 2 of 3): the browser drives a step-locked loop: ask the server for pattern *k*, wait about 300 ms after the server confirms, grab a frame (average two), repeat. Not free-running video.
+3. **Review** (step 3 of 3): show results on the map review screen; user fixes, names sections, saves.
+
+**Patterns**
+
+- Drive pixels with DDP realtime frames at low brightness (to limit bloom), re-sent about once a second so WLED does not time out.
+- Encode each LED's index in Gray code, one frame per bit plus its inverse. Around 600 LEDs needs 10 bits, so 20 frames, plus all-on and all-off.
+- Neighboring LEDs blur together from across the street. Scan in 4 interleaved passes (LEDs where `index mod 4 == pass`), so lit LEDs are always separated. Roughly 90 frames, about 40 seconds.
+- Add one or two parity bits to reject misreads.
+
+**Decode** (pure function in `packages/shared`, runs in the browser, tested against synthetic frames)
+
+1. Lit mask per pass: all-on minus all-off, thresholded.
+2. Connected components give candidate blobs; take the intensity-weighted centroid.
+3. For each blob and each bit: sign of (pattern frame minus inverse frame) inside the blob.
+4. Gray-decode to an LED index; discard parity failures; on duplicates keep the brightest.
+5. Sanity check: consecutive indices should be near each other. Flag outliers.
+6. LEDs never seen are interpolated along the strip between seen neighbors and marked `estimated`.
+7. Store coordinates normalized to the background frame.
+
+**Review screen**
+
+- Drag any point to correct it. Drag across a run to create a named section.
+- "Rescan from another spot" for hidden runs is a stretch goal; it needs alignment between two camera positions. In v1, estimated points plus manual nudging is enough.
+
+## 9. Schedule and playlists
+
+- A server tick (once a minute, and on any relevant event) computes the desired target: the highest-priority schedule rule whose dates match, else the fallback look.
+- Sunset and sunrise come from `suncalc` using configured coordinates.
+- **Manual override:** picking a look by hand holds until the lights next turn off, then the schedule resumes. "Back to the schedule" clears it immediately.
+- **On/off ownership** is a setting. Either the app turns lights on and off at its configured times, or Home Assistant does and the app only decides which look shows when they come on.
+- **Playlists** are run by the server: a timer applies each step's look using WLED's transition time. A playlist is valid anywhere a look is (Tonight, schedule rules, Home Assistant list).
+- Consequence: if the server is down, the lights stay on the last look. That is acceptable for v1. Exporting the current schedule into WLED presets as a fallback is a possible later feature.
+
+## 10. Home Assistant
+
+Use MQTT discovery in v1. It needs no custom Home Assistant code; a HACS integration can come later for people without a broker.
+
+Entities published by the server:
+
+| Entity | Type | Purpose |
+| --- | --- | --- |
+| House lights | light | On/off and brightness for everything |
+| Upper roofline, Lower roofline | light | On/off per roofline |
+| Look | select | Every look and playlist by name; choosing one is a manual override |
+| Follow schedule | switch | Off while a manual pick is active; turning it on returns to the schedule |
+| Current look | sensor | Name of what is showing, for dashboards |
+
+- Renaming or adding a look must update the select's options without leaving stale entities.
+- Schedule rules can be triggered from Home Assistant (for example "game day") by selecting a look from an automation.
+- The family dashboard should use these entities, not the native WLED integration's, so that naming and behavior match the app.
+- Ship an example dashboard card in YAML matching `HomeAssistant.dc.html`.
+
+## 11. Development and deployment
+
+**Run without hardware.** `packages/mock-wled` implements enough of the JSON API, the live stream and a DDP listener to develop every screen, and can render scan patterns into synthetic camera frames for decoder tests. `pnpm dev` should start mock controller, server and web app with sample looks and a sample map, so the UI is visible within minutes of cloning.
+
+**Deploy on the dev server**
+
+```yaml
+# docker/compose.yaml (sketch)
+services:
+  roofline:
+    build: ..
+    ports: ["8080:8080"]
+    volumes: ["./data:/data"]
+    environment:
+      WLED_HOST: 192.168.x.x        # the controller
+      MQTT_URL: mqtt://192.168.x.x:1883
+      TZ: <your time zone>
+      LATITUDE: "<your latitude>"
+      LONGITUDE: "<your longitude>"
+```
+
+- The container must reach the controller on HTTP (80) and UDP 4048 on the LAN. Host networking is the simple option if bridge networking blocks UDP.
+- Put it behind the existing reverse proxy with a certificate, or use `tailscale serve`. HTTPS is required for the camera scan, and the proxy must pass WebSockets.
+- Give the controller a static IP or DHCP reservation.
+- Back up `/data` (SQLite file and photos).
+
+## 12. WebAssembly effect previews (after v1)
+
+- WLED is licensed EUPL-1.2. This project is released under EUPL-1.2 as well, so compiling WLED's effect code into a module shipped with the app is permitted, with source available.
+- Prior art: `dolevbs/wledStudio` compiles a headless WLED build to WebAssembly with Emscripten and a mock hardware layer. Study it first. Check its license before copying code; otherwise reproduce the approach.
+- Pin WLED as a git submodule at the same release the controller runs. Rebuild when firmware is updated, so preview and roof match.
+- Target module interface: `init(ledCount)`, `setState(json)` taking the same JSON the look compiler produces, `tick(ms)` returning an RGB byte array.
+- Build inside the Emscripten Docker image so contributors need no local toolchain.
+- Run a two-day spike early (in parallel with milestone 2) to learn how much shimming is required. Portability fixes found on the way are good first pull requests to WLED.
+- The effect grid's small animated strips use the same module with a short virtual strip.
+
+## 13. Milestones
+
+Each milestone ends in something the owner can see and use.
+
+| # | Deliverable | Done when |
+| --- | --- | --- |
+| 0 | Repo scaffold, mock WLED, app shell with navigation and tokens | `pnpm dev` shows all screens as static shells against the mock |
+| 1 | Controller setup, rooflines, look compiler, Tonight screen | Picking a look or a target on Tonight changes the real lights correctly every time, including after someone has changed things in WLED's UI |
+| 2 | Looks and palettes: create, edit, name, delete | A new named palette and a look using it survive a controller reboot |
+| 3 | Live preview on a schematic strip | Tonight shows the real pixel colors moving |
+| 4 | Camera scan and map review | A scan from the street maps both rooflines; preview draws on the house photo |
+| 5 | Schedule, on/off, manual override | Lights follow dates and times for a week without intervention |
+| 6 | Home Assistant over MQTT | Dashboard card works; an automation turns lights on at sunset |
+| 7 | Playlists | A playlist runs from Tonight, the schedule and Home Assistant |
+| 8 | WebAssembly previews, Effects screen | Effects preview without touching the lights |
+| 9 | Open-source release | README, contributor guide, license, screenshots, tagged release |
+
+Milestones 1 to 6 are v1. Order within v1 can change, but milestone 1 comes first because everything depends on the look compiler.
+
+## 14. Working rules for the builder
+
+- Do not modify WLED or require a custom build of it.
+- Keep `look -> WLED JSON` and the scan decoder as pure, unit-tested functions. Record real controller responses as test fixtures.
+- Never hard-code two rooflines, LED counts, or one controller in data structures. The UI may assume two for now.
+- Every write to WLED goes through one client module, which logs the payload at debug level.
+- Brightness has a configurable cap. Scan patterns and tests must respect it; full-white on several hundred LEDs draws a lot of current.
+- When something in section 6 turns out different on the real controller, update this document.
+- Small commits, one concern each. Run tests before committing.
+
+## 15. Licensing and community
+
+- License: EUPL-1.2, matching WLED. Add a `NOTICE` crediting WLED and any reused code.
+- Describe the project as "a companion app for WLED".
+- Before the public release, introduce it on the WLED Discord and ask the maintainers whether a maintained browser build of the effects would be useful upstream.
+- Package the Home Assistant side for HACS once the MQTT entities have settled.
+
+## 16. Open questions for the owner
+
+1. Which WLED version is the controller on, and is upgrading to 16.0 acceptable?
+2. LED count per roofline, which controller outputs they use, and RGB or RGBW?
+3. Is there an MQTT broker in the Home Assistant setup already?
+4. Should the app or Home Assistant own on/off timing by default?
+5. Final project name and where the repo lives.
+6. Is the TypeScript stack acceptable, or is there a preferred one?

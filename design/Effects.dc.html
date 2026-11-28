@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Effect previews</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0F1216}
+a{color:#6CB6FF}a:hover{color:#9CCEFF}
+button,input,select{font:inherit}
+@keyframes fx-slide{to{background-position:32px 0}}
+@keyframes fx-flow{to{background-position:-200% 0}}
+@keyframes fx-breathe{50%{opacity:.25}}
+@keyframes fx-wipe{from{width:0}to{width:100%}}
+@keyframes fx-move{from{left:-30%}to{left:100%}}
+@keyframes fx-blink{50%{opacity:0}}
+.fx-chase{animation:fx-slide 1s linear infinite}
+.fx-flow{animation:fx-flow 4s linear infinite}
+.fx-breathe{animation:fx-breathe 3s ease-in-out infinite}
+.fx-wipe{animation:fx-wipe 2.4s linear infinite}
+.fx-meteor{animation:fx-move 1.8s linear infinite}
+.fx-twinkle{animation:fx-blink 1.1s steps(2) infinite}
+.fx-twinkle2{animation:fx-blink 1.7s steps(2) infinite}
+@media (prefers-reduced-motion: reduce){[class^="fx-"]{animation:none}}
+</style>
+</helmet>
+<div style="min-height: 100vh; background: #0F1216; color: #E8EAED; font-family: Inter, system-ui, sans-serif; font-size: 15px">
+<nav style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; padding: 14px 28px; border-bottom: 1px solid #262D37">
+<span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 20px">Roofline</span>
+<div style="display: flex; flex-wrap: wrap; gap: 4px">
+<a href="Main.dc.html" style="padding: 10px 14px; border-radius: 8px; color: #B6BEC9; text-decoration: none">Tonight</a>
+<a href="Looks.dc.html" style="padding: 10px 14px; border-radius: 8px; background: #222933; color: #E8EAED; text-decoration: none; font-weight: 500">Looks</a>
+<a href="Schedule.dc.html" style="padding: 10px 14px; border-radius: 8px; color: #B6BEC9; text-decoration: none">Schedule</a>
+<a href="MapReview.dc.html" style="padding: 10px 14px; border-radius: 8px; color: #B6BEC9; text-decoration: none">Map</a>
+</div>
+</nav>
+<div style="max-width: 1360px; margin: 0 auto; padding: 24px 28px; display: flex; flex-wrap: wrap; gap: 24px; box-sizing: border-box">
+<main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 14px"><a href="Looks.dc.html" style="padding: 10px 0; text-decoration: none">Looks</a><a href="Playlists.dc.html" style="padding: 10px 0; text-decoration: none">Playlists</a><span style="padding: 10px 0; color: #E8EAED; font-weight: 600">Effects</span></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 28px">Effects</h1>
+<div style="display: flex; flex-direction: column; gap: 4px"><label for="fx-q" style="color: #B6BEC9; font-size: 13px">Search effects</label><input id="fx-q" type="search" style="min-height: 44px; width: 240px; max-width: 100%; box-sizing: border-box; padding: 0 12px; border: 1px solid #39424F; border-radius: 8px; background: #171B21; color: #E8EAED"></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<button style="min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: #F5B544; color: #1A1300; font-weight: 600">Favorites</button>
+<button style="min-height: 44px; padding: 0 16px; border: 1px solid #39424F; border-radius: 999px; background: transparent; color: #E8EAED">Calm</button>
+<button style="min-height: 44px; padding: 0 16px; border: 1px solid #39424F; border-radius: 999px; background: transparent; color: #E8EAED">Moving</button>
+<button style="min-height: 44px; padding: 0 16px; border: 1px solid #39424F; border-radius: 999px; background: transparent; color: #E8EAED">Sparkly</button>
+<button style="min-height: 44px; padding: 0 16px; border: 1px solid #39424F; border-radius: 999px; background: transparent; color: #E8EAED">All effects</button>
+</div>
+<p style="margin: 0; color: #9AA3AF; font-size: 13px">Every preview plays in the palette you have picked, here Candy cane.</p>
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px">
+<button style="padding: 14px; border: 1px solid #262D37; border-radius: 12px; background: #171B21; color: #E8EAED; display: flex; flex-direction: column; gap: 12px; text-align: left"><span style="width: 100%; height: 18px; border-radius: 9px; background: #FF3B30"></span><span style="font-weight: 600">Solid</span></button>
+<button style="padding: 14px; border: 1px solid #F5B544; border-radius: 12px; background: #171B21; color: #E8EAED; display: flex; flex-direction: column; gap: 12px; text-align: left"><span class="fx-chase" style="width: 100%; height: 18px; border-radius: 9px; background: repeating-linear-gradient(90deg, #FF3B30 0 16px, #FFFFFF 16px 32px)"></span><span style="font-weight: 600">Chase</span></button>
+<button style="padding: 14px; border: 1px solid #262D37; border-radius: 12px; background: #171B21; color: #E8EAED; display: flex; flex-direction: column; gap: 12px; text-align: left"><span class="fx-breathe" style="width: 100%; height: 18px; border-radius: 9px; background: #FF3B30"></span><span style="font-weight: 600">Breathe</span></button>
+<button style="padding: 14px; border: 1px solid #262D37; border-radius: 12px; background: #171B21; color: #E8EAED; display: flex; flex-direction: column; gap: 12px; text-align: left"><span style="position: relative; width: 100%; height: 18px; border-radius: 9px; background: #FF3B30; overflow: hidden"><span class="fx-wipe" style="position: absolute; left: 0; top: 0; bottom: 0; background: #FFFFFF"></span></span><span style="font-weight: 600">Wipe</span></button>
+<button style="padding: 14px; border: 1px solid #262D37; border-radius: 12px; background: #171B21; color: #E8EAED; display: flex; flex-direction: column; gap: 12px; text-align: left"><span style="position: relative; width: 100%; height: 18px; border-radius: 9px; background: #7A1712; overflow: hidden"><span class="fx-twinkle" style="position: absolute; inset: 0; background: radial-gradient(circle, #FFFFFF 3px, transparent 4px) 0 0 / 38px 18px"></span><span class="fx-twinkle2" style="position: absolute; inset: 0; background: radial-gradient(circle, #FF8C84 3px, transparent 4px) 19px 0 / 54px 18px"></span></span><span style="font-weight: 600">Twinkle</span></button>
+<button style="padding: 14px; border: 1px solid #262D37; border-radius: 12px; background: #171B21; color: #E8EAED; display: flex; flex-direction: column; gap: 12px; text-align: left"><span class="fx-flow" style="width: 100%; height: 18px; border-radius: 9px; background: linear-gradient(90deg, #FF3B30, #FFFFFF, #FF3B30) 0 0 / 200% 100%"></span><span style="font-weight: 600">Palette flow</span></button>
+<button style="padding: 14px; border: 1px solid #262D37; border-radius: 12px; background: #171B21; color: #E8EAED; display: flex; flex-direction: column; gap: 12px; text-align: left"><span style="position: relative; width: 100%; height: 18px; border-radius: 9px; background: #1D232B; overflow: hidden"><span class="fx-meteor" style="position: absolute; top: 0; bottom: 0; width: 30%; background: linear-gradient(90deg, transparent, #FF3B30 70%, #FFFFFF)"></span></span><span style="font-weight: 600">Meteor</span></button>
+<button style="padding: 14px; border: 1px solid #262D37; border-radius: 12px; background: #171B21; color: #E8EAED; display: flex; flex-direction: column; gap: 12px; text-align: left"><span style="position: relative; width: 100%; height: 18px; border-radius: 9px; background: #FF3B30; overflow: hidden"><span class="fx-twinkle2" style="position: absolute; inset: 0; background: radial-gradient(circle, #FFFFFF 2px, transparent 3px) 0 0 / 70px 18px"></span></span><span style="font-weight: 600">Sparkle</span></button>
+</div>
+</main>
+<aside style="flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding: 20px; border: 1px solid #262D37; border-radius: 12px; background: #171B21; box-sizing: border-box">
+<div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px"><h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 20px">Chase</h2><span style="color: #B6BEC9; font-size: 13px">On your house</span></div>
+<dc-import name="House" upper="candy" lower="candy" sparse="{{ true }}" hint-size="100%,190px"></dc-import>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 10px; background: #0F1216">
+<button style="min-height: 44px; border: 0; border-radius: 7px; background: #F5B544; color: #1A1300; font-weight: 500">Both</button>
+<button style="min-height: 44px; border: 0; border-radius: 7px; background: transparent; color: #E8EAED; font-weight: 500">Upper</button>
+<button style="min-height: 44px; border: 0; border-radius: 7px; background: transparent; color: #E8EAED; font-weight: 500">Lower</button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px"><label for="fx-pal" style="color: #B6BEC9; font-size: 13px">Palette</label><select id="fx-pal" style="min-height: 44px; padding: 0 8px; border: 1px solid #39424F; border-radius: 8px; background: #0F1216; color: #E8EAED"><option>Candy cane</option><option>Game day blue</option><option>Harvest</option><option>Fourth of July</option></select></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><label for="fx-spd" style="color: #B6BEC9; font-size: 13px">Speed</label><input id="fx-spd" type="range" min="0" max="100" defaultValue="35" style="height: 44px; accent-color: #F5B544"></div>
+<div style="display: flex; flex-direction: column; gap: 6px"><label for="fx-len" style="color: #B6BEC9; font-size: 13px">Stripe length</label><input id="fx-len" type="range" min="0" max="100" defaultValue="50" style="height: 44px; accent-color: #F5B544"></div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<button style="flex: 1 1 130px; min-height: 48px; border: 1px solid #39424F; border-radius: 10px; background: transparent; color: #E8EAED; font-weight: 500">Try on the real lights</button>
+<a href="Looks.dc.html" style="flex: 1 1 130px; min-height: 48px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: #F5B544; color: #1A1300; text-decoration: none; font-weight: 600">Use in look</a>
+</div>
+<p style="margin: 0; color: #9AA3AF; font-size: 13px; line-height: 1.5">The preview never touches the lights. Only Try on the real lights does, and it puts the current look back after 20 seconds.</p>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1360,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
