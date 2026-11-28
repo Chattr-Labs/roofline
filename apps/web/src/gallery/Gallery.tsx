@@ -43,6 +43,16 @@ const CUSTOM_PALETTES: Array<{ name: string; stops: PaletteStop[] }> = [
   { name: 'Red, white and blue', stops: bandedStops([[255, 30, 20], [255, 255, 255], [30, 70, 255]]) },
 ];
 
+const FAV_KEY = 'roofline-gallery-favorites';
+function loadFavs(): number[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(FAV_KEY) ?? '[]');
+    return Array.isArray(v) ? v.filter((n) => Number.isInteger(n)) : [];
+  } catch {
+    return [];
+  }
+}
+
 const CATEGORIES: Record<string, (e: EffectMeta) => boolean> = {
   Popular: (e) => [0, 2, 3, 9, 12, 13, 15, 17, 20, 28, 37, 42, 49, 52, 54, 63, 65, 66, 74, 76, 80, 87, 88, 90, 106, 110].includes(e.id),
   Calm: (e) => [0, 2, 12, 39, 63, 65, 67, 75, 92, 101, 110, 115].includes(e.id),
@@ -123,7 +133,13 @@ export function Gallery() {
   const [engine, setEngine] = useState<FxEngine | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [settings, setSettings] = useState<Settings>({ colors: initial.colors ?? PRESETS[0].colors, pal: initial.pal ?? 5 });
-  const [category, setCategory] = useState('Popular');
+  const [favs, setFavs] = useState<number[]>(loadFavs);
+  const [category, setCategory] = useState(() => (loadFavs().length ? 'Favorites' : 'Popular'));
+  const toggleFav = (id: number) => {
+    const next = favs.includes(id) ? favs.filter((x) => x !== id) : [...favs, id];
+    setFavs(next);
+    localStorage.setItem(FAV_KEY, JSON.stringify(next));
+  };
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<number>(initial.fx ?? 28);
@@ -145,8 +161,12 @@ export function Gallery() {
   const effects = useMemo(() => (engine ? engine.effects().filter((e) => !e.hidden && !(e.flags.includes('2') && !e.flags.includes('1'))) : []), [engine]);
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return effects.filter((e) => (q ? e.name.toLowerCase().includes(q) : CATEGORIES[category](e)));
-  }, [effects, category, query]);
+    const match = (e: EffectMeta) => (category === 'Favorites' ? favs.includes(e.id) : CATEGORIES[category](e));
+    const list = effects.filter((e) => (q ? e.name.toLowerCase().includes(q) : match(e)));
+    // Starred effects always come first.
+    const rank = new Map(favs.map((id, i) => [id, i]));
+    return list.sort((a, b) => (rank.get(a.id) ?? 1e6 + a.id) - (rank.get(b.id) ?? 1e6 + b.id));
+  }, [effects, category, query, favs]);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
   const shown = useMemo(() => filtered.slice(page * PAGE, page * PAGE + PAGE), [filtered, page]);
   const meta = engine?.effects()[selected];
@@ -228,7 +248,7 @@ export function Gallery() {
           </div>
           <div className="row between" style={{ gap: 12 }}>
             <div className="row">
-              {Object.keys(CATEGORIES).map((c) => (
+              {[...(favs.length ? ['Favorites'] : []), ...Object.keys(CATEGORIES)].map((c) => (
                 <button key={c} className={`chip solid ${category === c && !query ? 'on' : ''}`} onClick={() => { setCategory(c); setQuery(''); }}>
                   {c}
                 </button>
@@ -245,22 +265,29 @@ export function Gallery() {
           {!engine && !error && <p className="hint">Loading WLED…</p>}
           <div className="fx-grid">
             {shown.map((e) => (
-              <button key={e.id} className={`look-card ${e.id === selected ? 'on' : ''}`} onClick={() => setSelected(e.id)} aria-pressed={e.id === selected} style={{ cursor: 'pointer' }}>
-                <canvas
-                  className="fx-strip"
-                  width={240}
-                  height={18}
-                  ref={(c) => {
-                    if (c) canvases.current.set(e.id, c);
-                    else canvases.current.delete(e.id);
-                  }}
-                  aria-hidden="true"
-                />
-                <span className="row between">
-                  <span className="strong">{e.name}</span>
-                  <span className="label">#{e.id}</span>
-                </span>
-              </button>
+              <div key={e.id} className={`look-card ${e.id === selected ? 'on' : ''}`} style={{ position: 'relative', padding: 0 }}>
+                <button onClick={() => setSelected(e.id)} aria-pressed={e.id === selected} style={{ all: 'unset', cursor: 'pointer', padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <canvas
+                    className="fx-strip"
+                    width={240}
+                    height={18}
+                    ref={(c) => {
+                      if (c) canvases.current.set(e.id, c);
+                      else canvases.current.delete(e.id);
+                    }}
+                    aria-hidden="true"
+                  />
+                  <span className="strong" style={{ paddingRight: 34 }}>{e.name}</span>
+                </button>
+                <button
+                  onClick={() => toggleFav(e.id)}
+                  aria-label={favs.includes(e.id) ? `Remove ${e.name} from favorites` : `Add ${e.name} to favorites`}
+                  aria-pressed={favs.includes(e.id)}
+                  style={{ position: 'absolute', right: 4, bottom: 2, width: 44, height: 44, border: 0, background: 'transparent', color: favs.includes(e.id) ? 'var(--accent)' : 'var(--faint)', fontSize: 20, cursor: 'pointer' }}
+                >
+                  {favs.includes(e.id) ? '★' : '☆'}
+                </button>
+              </div>
             ))}
           </div>
           {engine && filtered.length === 0 && <p className="hint">No effects match.</p>}
@@ -278,7 +305,7 @@ export function Gallery() {
             </div>
           )}
           <p className="hint">
-            Effects marked sound reactive use WLED's simulated sound here. 2D matrix effects are left out. Roofline is a companion app for WLED and is not an official WLED project; WLED is licensed under the EUPL.
+            Star the effects you use; they stay at the top on this device. Effects marked sound reactive use WLED's simulated sound here. 2D matrix effects are left out. Roofline is a companion app for WLED and is not an official WLED project; WLED is licensed under the EUPL.
           </p>
         </main>
         <aside>

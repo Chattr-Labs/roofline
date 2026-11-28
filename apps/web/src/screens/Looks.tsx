@@ -17,7 +17,7 @@ import {
   type SegmentLook,
 } from '@roofline/shared';
 import { useSnap, useStore } from '../store.tsx';
-import { Dialog, Field, LiveHouse, Slider255, SubTabs, usePreviewCtx } from '../components/common.tsx';
+import { Dialog, Field, LiveHouse, Slider255, SubTabs, favoritesFirst, useFavorites, usePreviewCtx } from '../components/common.tsx';
 import { lookSegments, lookSummary, segmentSwatch, type PreviewContext } from '../lib/preview.ts';
 
 const NEW = 'new';
@@ -270,6 +270,11 @@ function SegmentEditor({
   showBuiltins: boolean;
 }) {
   const effects = usableEffects(ctx.effects);
+  const { favorites } = useFavorites();
+  const favs = favoritesFirst(
+    effects.filter((e) => favorites.includes(e.id)),
+    favorites,
+  );
   const meta = ctx.effects[seg.fx];
   const sourceValue = seg.source.kind === 'palette' ? `p:${seg.source.paletteId}` : seg.source.kind === 'builtin' ? `b:${seg.source.pal}` : 'colors';
   const pickEffect = (fx: number) => {
@@ -295,11 +300,24 @@ function SegmentEditor({
               {(fid) => (
                 <select id={fid} className="select" value={seg.fx} onChange={(e) => pickEffect(Number(e.target.value))}>
                   {effects.length === 0 && <option value={seg.fx}>Effect {seg.fx}</option>}
-                  {effects.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.name}
-                    </option>
-                  ))}
+                  {favs.length > 0 && (
+                    <optgroup label="Favorites">
+                      {favs.map((e) => (
+                        <option key={e.id} value={e.id}>
+                          {e.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <optgroup label={favs.length ? 'All effects' : 'Effects'}>
+                    {effects
+                      .filter((e) => !favorites.includes(e.id))
+                      .map((e) => (
+                        <option key={e.id} value={e.id}>
+                          {e.name}
+                        </option>
+                      ))}
+                  </optgroup>
                 </select>
               )}
             </Field>

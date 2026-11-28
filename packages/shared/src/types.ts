@@ -170,6 +170,8 @@ export interface Settings {
   transition: number;
   /** Brightness used while scanning, 1..255 before the cap. */
   scanBrightness: number;
+  /** WLED effect ids the owner actually uses, shown first in every effect picker. */
+  favoriteEffects: number[];
 }
 
 /** rooflineId -> what it shows. A playlist can be assigned to rooflines like a look. */

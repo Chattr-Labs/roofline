@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { defaultSegmentLook, simulateSegment, type EffectMeta, type SegmentLook } from '@roofline/shared';
 import { useSnap, useStore } from '../store.tsx';
-import { Field, LiveHouse, Segmented, Slider255, SubTabs, useFxSlot, usePreviewCtx } from '../components/common.tsx';
+import { Field, LiveHouse, Segmented, Slider255, SubTabs, favoritesFirst, useFavorites, useFxSlot, usePreviewCtx } from '../components/common.tsx';
 import { segmentStops, type PreviewContext } from '../lib/preview.ts';
 import { cardSegment, fxPreview } from '../lib/fxPreview.ts';
 
@@ -11,25 +11,7 @@ const CATEGORIES: Record<string, number[]> = {
   Moving: [3, 13, 15, 28, 37, 52, 54, 76, 41, 10],
   Sparkly: [17, 20, 21, 49, 51, 74, 80, 81, 87, 106],
 };
-const DEFAULT_FAVORITES = [0, 28, 2, 3, 17, 65, 76, 20];
 export const DRAFT_KEY = 'roofline-draft-segment';
-
-function useFavorites() {
-  const [fav, setFav] = useState<number[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem('roofline-fx-favorites') ?? '') as number[];
-    } catch {
-      return DEFAULT_FAVORITES;
-    }
-  });
-  const toggle = (id: number) => {
-    const next = fav.includes(id) ? fav.filter((x) => x !== id) : [...fav, id];
-    setFav(next);
-    localStorage.setItem('roofline-fx-favorites', JSON.stringify(next));
-  };
-  return { fav, toggle };
-}
-
 const CARD_LEDS = 48;
 const PAGE = 28; // WLED allows 32 segments: up to 4 for house previews, 28 cards
 
@@ -87,7 +69,7 @@ export function Effects() {
   const { act } = useStore();
   const ctx = usePreviewCtx();
   const navigate = useNavigate();
-  const { fav, toggle } = useFavorites();
+  const { favorites: fav, toggle } = useFavorites();
   const [filter, setFilter] = useState('Favorites');
   const [q, setQ] = useState('');
   const ordered = [...snap.rooflines].sort((a, b) => a.order - b.order);
@@ -99,12 +81,14 @@ export function Effects() {
   const [page, setPage] = useState(0);
 
   const effects: EffectMeta[] = useMemo(() => ctx.effects.filter((e) => !e.hidden && !(e.flags.includes('2') && !e.flags.includes('1'))), [ctx.effects]);
-  const shown = effects.filter((e) => {
+  const shownRaw = effects.filter((e) => {
     if (q.trim()) return e.name.toLowerCase().includes(q.trim().toLowerCase());
     if (filter === 'Favorites') return fav.includes(e.id);
     if (filter === 'All effects') return true;
     return CATEGORIES[filter]?.includes(e.id);
   });
+  // Favorites always lead, whatever the filter.
+  const shown = favoritesFirst(shownRaw, fav);
   useEffect(() => setPage(0), [filter, q]);
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const visible = shown.slice(page * PAGE, page * PAGE + PAGE);

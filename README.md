@@ -23,7 +23,8 @@ Roofline is not an official WLED product.
   "Same as upper". Named palettes; WLED's built-in palettes stay hidden unless you ask.
 - **Effects** browser with previews that never touch the lights, plus "Try on the real lights"
   for 20 seconds. Previews run WLED's own effect code compiled to WebAssembly, pinned to the
-  controller's firmware release.
+  controller's firmware release. Star your favorite effects and they come first everywhere you
+  pick one.
 - **Public effect gallery** (`apps/web/gallery.html`): every WLED effect in your colors, as a
   static page anyone can open. Deployed to GitHub Pages.
 - **Playlists**: ordered looks with durations, fade, shuffle, repeat or hold. Run by the server.

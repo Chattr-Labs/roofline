@@ -365,6 +365,9 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
       brightnessCap: b.brightnessCap !== undefined ? num(b.brightnessCap, 'brightnessCap', 1, 255) : s.brightnessCap,
       transition: b.transition !== undefined ? num(b.transition, 'transition', 0, 60) : s.transition,
       scanBrightness: b.scanBrightness !== undefined ? num(b.scanBrightness, 'scanBrightness', 1, 255) : s.scanBrightness,
+      favoriteEffects: Array.isArray(b.favoriteEffects)
+        ? [...new Set(b.favoriteEffects.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 255))].slice(0, 80)
+        : s.favoriteEffects,
     };
     db.saveSettings(next);
     await engine.apply('settings');

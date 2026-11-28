@@ -308,7 +308,7 @@ Each milestone ends in something the owner can see and use.
 
 Milestones 1 to 6 are v1. Order within v1 can change, but milestone 1 comes first because everything depends on the look compiler. Milestone 10 was requested by the owner (2026-11-28) to be done after everything else: of 200+ effects only 10–20 get used, so those belong at the top.
 
-**Status (2026-11-28).** Milestones 0–8 are built and tested against the mock controller; 9 is done except the tagged release. Not yet verified on the real lights: the write checks in section 6, an evening test of milestone 1, a phone scan over HTTPS (4) and a real MQTT broker (6). The public effect gallery (`apps/web/gallery.html`) deploys to GitHub Pages from `main`.
+**Status (2026-11-28).** Milestones 0–8 and 10 are built and tested against the mock controller; 9 is done except the tagged release. Favorites are stored in settings (`favoriteEffects`), lead every effect list in the app, and are kept per browser in the public gallery. Not yet verified on the real lights: the write checks in section 6, an evening test of milestone 1, a phone scan over HTTPS (4) and a real MQTT broker (6). The public effect gallery (`apps/web/gallery.html`) deploys to GitHub Pages from `main`.
 
 ## 14. Working rules for the builder
 

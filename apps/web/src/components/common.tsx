@@ -30,6 +30,43 @@ export function usePreviewCtx(): PreviewContext {
   );
 }
 
+/**
+ * The owner's favorite effects (stored on the server, so every device agrees), with a toggle.
+ * Stars set on this device before favorites were synced are merged in once.
+ */
+export function useFavorites() {
+  const { snap, setSnap, call, showError } = useStore();
+  const favorites = snap?.settings.favoriteEffects ?? [];
+  const save = useCallback(
+    (next: number[]) => {
+      if (!snap) return;
+      setSnap({ ...snap, settings: { ...snap.settings, favoriteEffects: next } });
+      call('PUT', '/api/settings', { favoriteEffects: next }).catch((e: Error) => showError(e.message));
+    },
+    [snap, setSnap, call, showError],
+  );
+  useEffect(() => {
+    const legacy = localStorage.getItem('roofline-fx-favorites');
+    if (!legacy || !snap) return;
+    localStorage.removeItem('roofline-fx-favorites');
+    try {
+      const ids = (JSON.parse(legacy) as number[]).filter((n) => Number.isInteger(n));
+      const merged = [...new Set([...favorites, ...ids])];
+      if (merged.length !== favorites.length) save(merged);
+    } catch {
+      /* ignore */
+    }
+  }, [snap, favorites, save]);
+  const toggle = useCallback((id: number) => save(favorites.includes(id) ? favorites.filter((x) => x !== id) : [...favorites, id]), [favorites, save]);
+  return { favorites, isFavorite: (id: number) => favorites.includes(id), toggle };
+}
+
+/** Favorites first (in the order they were starred), then the rest in WLED order. */
+export function favoritesFirst<T extends { id: number }>(items: T[], favorites: number[]): T[] {
+  const rank = new Map(favorites.map((id, i) => [id, i]));
+  return [...items].sort((a, b) => (rank.get(a.id) ?? 1e6 + a.id) - (rank.get(b.id) ?? 1e6 + b.id));
+}
+
 export interface MapData {
   points: MapPoint[];
   photo: { url: string; width: number; height: number } | null;

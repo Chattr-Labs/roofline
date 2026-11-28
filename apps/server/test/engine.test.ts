@@ -340,3 +340,13 @@ describe('review regressions', () => {
     await until(() => t.engine.showing().upper.lookId === 'game-day', 6500);
   }, 10000);
 });
+
+describe('favorite effects', () => {
+  it('starts with a starter set and stores the owner\'s picks, validated', async () => {
+    expect(t.db.getSettings().favoriteEffects.length).toBeGreaterThan(0);
+    const snap = await t.api('PUT', '/api/settings', { favoriteEffects: [28, 80, 80, -1, 999, 'x', 2] });
+    expect(snap.settings.favoriteEffects).toEqual([28, 80, 2]);
+    await t.api('PUT', '/api/settings', { transition: 1 });
+    expect(t.db.getSettings().favoriteEffects).toEqual([28, 80, 2]);
+  });
+});
