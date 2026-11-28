@@ -278,6 +278,12 @@ importers:
         specifier: ^8.4.0
         version: 8.4.0(@types/node@24.19.4)
 
+  packages/fx-wasm:
+    dependencies:
+      '@roofline/shared':
+        specifier: workspace:*
+        version: link:../shared
+
   packages/mock-wled:
     dependencies:
       '@roofline/shared':

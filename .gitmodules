@@ -1,0 +1,4 @@
+[submodule "packages/fx-wasm/wled"]
+	path = packages/fx-wasm/wled
+	url = https://github.com/wled/WLED.git
+	shallow = true
