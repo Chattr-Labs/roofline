@@ -106,6 +106,7 @@ export function House(props: HouseProps) {
     let lastRooflines: unknown = undefined;
     let lastCount = -1;
     let layout: ReturnType<typeof layoutPoints> = [];
+    let medianStep = 0.01; // typical distance between neighbouring LEDs (fraction of width)
     let rooflineOf: Int16Array = new Int16Array(0);
 
     const sprite = (r: number, g: number, b: number, radius: number) => {
@@ -151,6 +152,14 @@ export function House(props: HouseProps) {
         lastRooflines = p.rooflines;
         lastCount = p.ledCount;
         layout = layoutPoints(p.rooflines, p.ledCount, p.points);
+        const steps: number[] = [];
+        for (let i = 1; i < layout.length; i++) {
+          const a = layout[i - 1];
+          const b = layout[i];
+          if (a && b) steps.push(Math.hypot(a.x - b.x, (a.y - b.y) / 2));
+        }
+        steps.sort((x, y) => x - y);
+        medianStep = Math.max(1e-4, steps[Math.floor(steps.length / 2)] ?? 0.01);
         rooflineOf = new Int16Array(p.ledCount).fill(-1);
         const ordered = [...p.rooflines].sort((a, b) => a.order - b.order);
         ordered.forEach((r, i) => {
@@ -198,7 +207,11 @@ export function House(props: HouseProps) {
         spriteSize = radius;
       }
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = p.dim ? 0.45 : 0.9;
+      // Overlapping glows add up. Along a strip about 2r/d sprites cover each point, each
+      // contributing ~35 % of its peak, so scale alpha to keep the summed light near the LED colour.
+      const overlap = (2 * radius) / Math.max(0.5, medianStep * W);
+      const densityAlpha = Math.max(0.08, Math.min(0.9, 1.6 / Math.max(1, overlap * 0.7)));
+      ctx.globalAlpha = densityAlpha * (p.dim ? 0.5 : 1);
       for (let i = 0; i < n; i++) {
         const pt = layout[i];
         if (!pt) continue;
@@ -221,7 +234,23 @@ export function House(props: HouseProps) {
         const s = sprite(r, g, b, radius);
         ctx.drawImage(s, pt.x * W - radius, pt.y * H - radius);
       }
+      // Bulb cores: drawn opaque (not additive) so a lone bright LED stays visible while
+      // dense runs cannot add up past their real colour.
       ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = p.dim ? 0.55 : 1;
+      const core = Math.max(1.2 * dpr, radius * 0.28);
+      if (frame) {
+        for (let i = 0; i < n; i++) {
+          const pt = layout[i];
+          if (!pt || frame.length < (i + 1) * 3) continue;
+          const r = frame[i * 3];
+          const g = frame[i * 3 + 1];
+          const b = frame[i * 3 + 2];
+          if (r + g + b < 6) continue;
+          ctx.fillStyle = `rgb(${r},${g},${b})`;
+          ctx.fillRect(pt.x * W - core / 2, pt.y * H - core / 2, core, core);
+        }
+      }
       ctx.globalAlpha = 1;
     };
     raf = requestAnimationFrame(draw);

@@ -651,3 +651,25 @@ button.list-row:hover {
   overflow: hidden;
   clip: rect(0 0 0 0);
 }
+
+/* ---------- public effect gallery ---------- */
+.gallery-page > aside {
+  flex: 1 1 440px;
+}
+.fx-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 14px;
+}
+@media (max-width: 900px) {
+  .gallery-page > aside {
+    order: -1;
+  }
+  .fx-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .fx-grid .look-card {
+    padding: 10px;
+  }
+}
