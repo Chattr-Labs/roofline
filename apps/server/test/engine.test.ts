@@ -79,6 +79,18 @@ describe('changes outside Roofline', () => {
   });
 });
 
+describe('controller reboot', () => {
+  it('puts the look back when the controller restarts', async () => {
+    await t.api('POST', '/api/show', { target: { kind: 'look', id: 'harvest' } });
+    await sleep(2100); // let the mock report an uptime above zero
+    t.mock!.externalChange({}); // a state push carrying the current uptime
+    await sleep(100);
+    t.mock!.reboot();
+    await until(() => t.mockState().seg.length === 2 && seg(0).fx === 80, 3000);
+    expect(t.engine.outside.changed).toBe(false);
+  });
+});
+
 describe('manual override', () => {
   it('holds until the lights turn off, then the schedule resumes', async () => {
     await t.api('POST', '/api/show', { target: { kind: 'look', id: 'harvest' } });

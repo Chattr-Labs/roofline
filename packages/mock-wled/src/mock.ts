@@ -46,6 +46,8 @@ export interface MockWled {
   posts: unknown[];
   /** Current LED output (after brightness), RGB triples. */
   pixels(): Uint8Array;
+  /** Simulate a power cycle: uptime restarts and the boot preset loads. */
+  reboot(): void;
   /** Simulate someone using the WLED UI. */
   externalChange(patch: Record<string, unknown>): void;
   /** Render what a camera across the street would see right now (luma, 0..255). */
@@ -384,6 +386,12 @@ export async function startMockWled(opts: MockOptions = {}): Promise<MockWled> {
     state,
     posts,
     pixels: () => render(Date.now()),
+    reboot() {
+      t0 = Date.now();
+      state.on = true;
+      state.seg = state.seg.slice(0, 1).map((x) => ({ ...x, fx: 115, stop: ledCount }));
+      broadcastState();
+    },
     externalChange(patch) {
       mergeState(patch);
       broadcastState();

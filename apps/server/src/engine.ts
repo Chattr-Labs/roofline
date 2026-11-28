@@ -333,8 +333,24 @@ export class Engine extends EventEmitter<EngineEvents> {
     }
   }
 
+  private lastUptime = -1;
+
   private onDeviceState(s: WledStateIn, info: WledInfo | null) {
-    if (info) this.info = info;
+    if (info) {
+      // Uptime going backwards means the controller rebooted into its own boot preset:
+      // put Roofline's state back (this is not someone else's change, so it is not "fighting").
+      const up = Number(info.uptime ?? -1);
+      const rebooted = this.lastUptime >= 0 && up >= 0 && up < this.lastUptime;
+      if (up >= 0) this.lastUptime = up;
+      this.info = info;
+      if (rebooted && !this.scan) {
+        this.log.info('controller restarted; applying Roofline state again');
+        void this.refreshDevice()
+          .catch(() => {})
+          .then(() => this.apply('controller restarted', true));
+        return;
+      }
+    }
     if (this.scan || !this.lastSent) return;
     if (info?.live) return; // realtime data is not a state change
     // Ignore the echo of our own write.
