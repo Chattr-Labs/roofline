@@ -7,7 +7,8 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: Number(process.env.WEB_PORT ?? 5173),
-    allowedHosts: true,
+    // localhost and IP addresses are always allowed; add names with DEV_ALLOWED_HOSTS=a,b
+    allowedHosts: ['.local', '.ts.net', ...(process.env.DEV_ALLOWED_HOSTS?.split(',').filter(Boolean) ?? [])],
     proxy: {
       '/api': { target: server, ws: true },
     },
