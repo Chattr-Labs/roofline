@@ -183,6 +183,8 @@ export interface Runtime {
   manual: Assignment | null;
   /** When the manual assignment was made (ISO), used as playlist start time. */
   manualSince: string | null;
+  /** Rooflines switched off on their own (Home Assistant per-roofline lights). */
+  dark: string[];
   /** Schedule triggers currently on, e.g. "game-day". */
   triggers: string[];
   /** Set when the user turned lights on/off by hand; cleared at the next scheduled on/off edge. */
