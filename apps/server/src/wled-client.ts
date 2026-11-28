@@ -7,7 +7,7 @@ import type { WledInfo, WledStateIn, WledStateOut } from '@roofline/shared';
 import type { Logger } from './log.ts';
 
 export interface WledClientOptions {
-  host: string; // "192.168.3.99" or "127.0.0.1:8090"
+  host: string; // "192.168.1.50" or "127.0.0.1:8090"
   ddpPort?: number;
   log: Logger;
   timeoutMs?: number;
