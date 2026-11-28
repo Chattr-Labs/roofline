@@ -370,3 +370,24 @@ describe('per-section colors', () => {
     ]);
   });
 });
+
+describe('outside changes right after an apply', () => {
+  it('are still noticed (rechecked after the echo window)', async () => {
+    await t.api('POST', '/api/show', { target: { kind: 'look', id: 'candy-over-warm' } });
+    t.mock!.externalChange({ seg: [{ id: 1, fx: 9 }] });
+    await until(() => t.engine.outside.changed, 4000);
+    expect(t.engine.outside.details.join()).toMatch(/fx is 9/);
+  });
+});
+
+describe('manual playlist epochs', () => {
+  it('a pick on one roofline does not restart the playlist on the other', async () => {
+    const r = await t.api('POST', '/api/playlists', { name: 'Slow', steps: [{ lookId: 'warm-white', duration: 600 }, { lookId: 'game-day', duration: 600 }] });
+    await t.api('POST', '/api/show', { target: { kind: 'playlist', id: r.playlist.id } });
+    const before = t.db.getRuntime().manualSinceBy!.lower;
+    await sleep(20);
+    await t.api('POST', '/api/show', { target: { kind: 'look', id: 'harvest' }, rooflineIds: ['upper'] });
+    expect(t.db.getRuntime().manualSinceBy!.lower).toBe(before);
+    expect(t.db.getRuntime().manualSinceBy!.upper).not.toBe(before);
+  });
+});

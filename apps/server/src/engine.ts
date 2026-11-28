@@ -136,6 +136,7 @@ export class Engine extends EventEmitter<EngineEvents> {
 
   stop() {
     this.stopped = true;
+    if (this.recheckTimer) clearTimeout(this.recheckTimer);
     if (this.tickTimer) clearInterval(this.tickTimer);
     if (this.edgeTimer) clearTimeout(this.edgeTimer);
     if (this.tryOut) clearTimeout(this.tryOut.timer);
@@ -242,7 +243,8 @@ export class Engine extends EventEmitter<EngineEvents> {
       }
       let target: TargetRef | null = rt.manual?.[r.id] ?? null;
       let source: ShowingEntry['source'] = target ? 'manual' : 'none';
-      let epoch = rt.manualSince ? new Date(rt.manualSince) : now;
+      const since = rt.manualSinceBy?.[r.id] ?? rt.manualSince;
+      let epoch = since ? new Date(since) : now;
       if (!target) {
         target = ev.target;
         source = ev.rule ? 'schedule' : target ? 'fallback' : 'none';
@@ -350,8 +352,13 @@ export class Engine extends EventEmitter<EngineEvents> {
       if (same && !force) return;
       this.log.info(`apply (${reason}): on=${state.on} bri=${state.bri}`);
       this.lastSentAt = Date.now();
-      await this.client.postState(state);
-      this.lastSent = state;
+      this.pendingSent = state;
+      try {
+        await this.client.postState(state);
+        this.lastSent = state;
+      } finally {
+        this.pendingSent = null;
+      }
       this.outside = { changed: false, details: [] };
     } finally {
       // Always tell clients (web, MQTT): runtime may have changed even if the controller is unreachable.
@@ -365,10 +372,13 @@ export class Engine extends EventEmitter<EngineEvents> {
     const rt = this.db.getRuntime();
     if (rt.manual || rt.dark?.length) {
       this.log.info('lights turned off: manual pick cleared, back to the schedule');
-      this.db.saveRuntime({ ...rt, manual: null, manualSince: null, dark: [] });
+      this.db.saveRuntime({ ...rt, manual: null, manualSince: null, manualSinceBy: {}, dark: [] });
     }
   }
 
+  private recheckTimer: NodeJS.Timeout | null = null;
+  /** The state being sent right now (compare pushes against it, not the previous one). */
+  private pendingSent: WledStateOut | null = null;
   private lastUptime = -1;
   private lastUptimeAt = 0;
 
@@ -395,9 +405,19 @@ export class Engine extends EventEmitter<EngineEvents> {
     }
     if (this.scan || !this.lastSent) return;
     if (info?.live) return; // realtime data is not a state change
-    // Ignore the echo of our own write.
-    if (Date.now() - this.lastSentAt < 1500) return;
-    const details = diffAgainstDevice(this.lastSent, s as unknown as { on: boolean; bri: number; seg: Array<Record<string, unknown>> });
+    const intended = this.pendingSent ?? this.lastSent;
+    const details = diffAgainstDevice(intended, s as unknown as { on: boolean; bri: number; seg: Array<Record<string, unknown>> });
+    // Right after our own write a push can still show the state before it: look again shortly
+    // instead of trusting it (and instead of ignoring a real change made in that moment).
+    if (details.length > 0 && Date.now() - this.lastSentAt < 1500) {
+      if (this.recheckTimer) clearTimeout(this.recheckTimer);
+      this.recheckTimer = setTimeout(() => {
+        this.recheckTimer = null;
+        if (this.stopped) return;
+        this.client.getState().then((st) => this.onDeviceState(st, null)).catch(() => {});
+      }, 1600);
+      return;
+    }
     const changed = details.length > 0;
     if (changed !== this.outside.changed || details.join() !== this.outside.details.join()) {
       if (changed) this.log.info(`changed outside Roofline: ${details.join('; ')}`);
@@ -460,7 +480,14 @@ export class Engine extends EventEmitter<EngineEvents> {
     this.cancelTry(false);
     // When Home Assistant owns on/off, a pick only decides what shows when the lights are on.
     const turnOn = !this.lightsOn() && this.db.getSettings().powerOwner === 'app';
-    this.updateRuntime({ manual, manualSince: this.now().toISOString(), ...(turnOn ? this.powerPatch(true) : {}) });
+    const nowIso = this.now().toISOString();
+    const prevRt = this.db.getRuntime();
+    const manualSinceBy: Record<string, string> = {};
+    for (const r of rooflines) {
+      const same = prevRt.manual?.[r.id] && JSON.stringify(prevRt.manual[r.id]) === JSON.stringify(manual[r.id]);
+      manualSinceBy[r.id] = ids.includes(r.id) || !same ? nowIso : (prevRt.manualSinceBy?.[r.id] ?? prevRt.manualSince ?? nowIso);
+    }
+    this.updateRuntime({ manual, manualSince: nowIso, manualSinceBy, ...(turnOn ? this.powerPatch(true) : {}) });
     await this.apply('show', true);
   }
 
@@ -485,7 +512,7 @@ export class Engine extends EventEmitter<EngineEvents> {
 
   async followSchedule() {
     this.cancelTry(false);
-    this.updateRuntime({ manual: null, manualSince: null, powerOverride: null });
+    this.updateRuntime({ manual: null, manualSince: null, manualSinceBy: {}, powerOverride: null });
     await this.apply('follow schedule', true);
   }
 
