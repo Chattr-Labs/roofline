@@ -1,0 +1,18 @@
+# Copy to your server, fill in the values, then: docker compose up -d --build
+services:
+  roofline:
+    build: ..
+    restart: unless-stopped
+    # Host networking is the simple way to reach the controller over UDP (DDP, port 4048).
+    network_mode: host
+    volumes:
+      - ./data:/data
+    environment:
+      WLED_HOST: 192.168.x.x # the controller; use "mock" to try Roofline without hardware
+      PORT: "8080"
+      # MQTT_URL: mqtt://user:password@homeassistant.local:1883
+      TZ: America/New_York
+      LATITUDE: "0.0"
+      LONGITUDE: "0.0"
+      # ALLOWED_HOSTS: roofline.example.ts.net,192.168.x.y
+      LOG_LEVEL: info

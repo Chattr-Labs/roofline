@@ -19,5 +19,6 @@
     "aedes": "^1.2.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
-  }
+  },
+  "packageManager": "pnpm@12.23.0"
 }
