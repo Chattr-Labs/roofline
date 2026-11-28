@@ -15,6 +15,7 @@
     "node": ">=24"
   },
   "devDependencies": {
+    "@roofline/shared": "workspace:*",
     "@types/node": "^24.19.4",
     "aedes": "^1.2.0",
     "typescript": "^7.0.2",

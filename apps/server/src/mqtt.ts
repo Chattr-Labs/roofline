@@ -87,7 +87,7 @@ export function startMqttBridge(opts: MqttBridgeOptions): MqttBridge {
     const cfg = (component: string, objectId: string, body: Record<string, unknown>) => {
       const topic = `${disc}/${component}/roofline/${objectId}/config`;
       next.add(topic);
-      pub(topic, { ...common, unique_id: `roofline_${objectId}`, object_id: `roofline_${objectId}`, ...body });
+      pub(topic, { ...common, unique_id: `roofline_${objectId}`, default_entity_id: `${component}.roofline_${objectId}`, ...body });
     };
     cfg('light', 'house', {
       name: 'House lights',
@@ -99,7 +99,7 @@ export function startMqttBridge(opts: MqttBridgeOptions): MqttBridge {
       supported_color_modes: ['brightness'],
     });
     for (const r of engine.db.listRooflines()) {
-      cfg('light', `roofline_${slug(r.id)}`, {
+      cfg('light', `${slug(r.id)}_roofline`, {
         name: `${r.name} roofline`,
         schema: 'json',
         command_topic: `${base}/roofline/${r.id}/set`,

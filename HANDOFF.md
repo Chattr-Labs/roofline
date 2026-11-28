@@ -163,6 +163,20 @@ This compiler (`look + rooflines -> WLED JSON`) is a pure function in `packages/
 4. The live LED stream on `/ws` (send `{"lv":true}`): message format and frame rate on this version.
 5. Realtime pixel control over DDP: packet format, the realtime timeout, and that WLED returns to its previous state afterward.
 
+**Verified on the owner's controller (WLED 16.0.1, QuinLED Dig-Quad, 2026-11-28)**
+
+Read-only checks, recorded as fixtures in `packages/mock-wled/fixtures/wled-16.0.1`; rerun with
+`node scripts/verify-wled.ts <host>`:
+
+- 829 RGB LEDs on two outputs: 0..441 (442 LEDs, segment "Bottom") and 442..828 (387, "Top"). `maxseg` 32.
+- Custom palettes: `paletteN.json` is palette id **200 − N** (palette0 = 200, palette3 = 197); `cpalmax` 129. The owner already has palette0..3 in use by presets, so Roofline appends from slot 4 and never overwrites slots it did not create. WLED stops loading at the first missing file, so slots stay contiguous.
+- Built-in "colors only" palettes: 2 `* Color 1`, 3 `* Colors 1&2`, 4 `* Color Gradient`, 5 `* Colors Only`. Looks of plain colors use 5.
+- `/json/fxdata` format: `sliders;colors;palette;flags;defaults`, e.g. Palette (65) has defaults `ix=112,c1=0,o1=1,o2=0,o3=1`.
+- Live stream on `/ws` after `{"lv":true}`: binary `'L', 1, then RGB triples` (2 + 3 × 829 = 2489 bytes), about 13–15 fps. The same socket pushes the full state JSON on every change, which Roofline uses for change detection.
+- Realtime timeout (`if.live.timeout`) is 25 (2.5 s); scan frames are re-sent every second.
+
+Still to confirm with the write test (`--write`, lights stay off, state restored): that `fx` over the API leaves explicit sliders alone (no `fxdef`), that `stop: 0` removes extra segments, and that an uploaded palette loads without a reboot. All three pass against the mock, which models WLED's documented behavior.
+
 **External changes.** If WLED state differs from what Roofline last sent (someone used the WLED UI or Home Assistant's own WLED integration), show "Changed outside Roofline" with a one-tap re-apply. Do not fight it in a loop.
 
 ## 7. House preview

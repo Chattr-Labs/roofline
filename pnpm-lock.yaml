@@ -185,6 +185,9 @@ importers:
 
   .:
     devDependencies:
+      '@roofline/shared':
+        specifier: workspace:*
+        version: link:packages/shared
       '@types/node':
         specifier: ^24.19.4
         version: 24.19.4

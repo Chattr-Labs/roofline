@@ -43,8 +43,8 @@ describe('Home Assistant over MQTT', () => {
   it('publishes discovery for every entity', async () => {
     await until(() => !!config('select', 'look'));
     expect(config('light', 'house')).toMatchObject({ name: 'House lights', brightness: true });
-    expect(config('light', 'roofline_upper')).toMatchObject({ name: 'Upper roofline' });
-    expect(config('light', 'roofline_lower')).toMatchObject({ name: 'Lower roofline' });
+    expect(config('light', 'upper_roofline')).toMatchObject({ name: 'Upper roofline' });
+    expect(config('light', 'lower_roofline')).toMatchObject({ name: 'Lower roofline' });
     expect(config('switch', 'follow_schedule')).toBeTruthy();
     expect(config('sensor', 'current_look')).toBeTruthy();
     expect(config('switch', 'trigger_game_day')).toMatchObject({ name: 'Game day' });
