@@ -34,7 +34,11 @@ export function Looks() {
   const editing = id === NEW || !!selected;
 
   const usage = (p: Palette) =>
-    snap.looks.filter((l) => Object.entries(l.segments).some(([rid, s]) => !l.sameAs[rid] && s.source.kind === 'palette' && s.source.paletteId === p.id)).length;
+    snap.looks.filter((l) =>
+      [...Object.entries(l.segments).filter(([rid]) => !l.sameAs[rid]).map(([, s]) => s), ...Object.values(l.sections ?? {})].some(
+        (s) => s.source.kind === 'palette' && s.source.paletteId === p.id,
+      ),
+    ).length;
 
   return (
     <div className="page">
@@ -426,6 +430,25 @@ function SegmentEditor({
   );
 }
 
+/** Hex text field you can type into: commits when the text is a full colour. */
+function HexInput({ value, onChange }: { value: RGB; onChange: (c: RGB) => void }) {
+  const [text, setText] = useState(`#${toHex(value)}`);
+  useEffect(() => setText(`#${toHex(value)}`), [value]);
+  return (
+    <input
+      className="input"
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        if (/^#?[0-9a-f]{6}$/i.test(e.target.value.trim())) onChange(fromHex(e.target.value.trim()));
+      }}
+      onBlur={() => setText(`#${toHex(value)}`)}
+      aria-label="Hex color"
+      spellCheck={false}
+    />
+  );
+}
+
 function ColorInput({ value, onChange, id }: { value: RGB; onChange: (c: RGB) => void; id?: string }) {
   return <input id={id} type="color" value={cssColor(value)} onChange={(e) => onChange(fromHex(e.target.value))} aria-label="Color" />;
 }
@@ -492,12 +515,7 @@ function PaletteEditor({ palette, onClose }: { palette: Palette | null; onClose:
         {colors.map((c, i) => (
           <div key={i} className="stop-row">
             <ColorInput value={c} onChange={(nc) => edit(() => setColors(colors.map((x, j) => (j === i ? nc : x))))} />
-            <input
-              className="input"
-              value={`#${toHex(c)}`}
-              onChange={(e) => /^#?[0-9a-f]{6}$/i.test(e.target.value) && edit(() => setColors(colors.map((x, j) => (j === i ? fromHex(e.target.value) : x))))}
-              aria-label="Hex color"
-            />
+            <HexInput value={c} onChange={(nc) => edit(() => setColors(colors.map((x, j) => (j === i ? nc : x))))} />
             <button className="icon-btn" disabled={i === 0} onClick={() => edit(() => setColors(colors.map((x, j) => (j === i - 1 ? colors[i] : j === i ? colors[i - 1] : x))))} aria-label="Move up">
               ↑
             </button>

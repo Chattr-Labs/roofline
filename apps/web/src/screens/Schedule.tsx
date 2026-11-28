@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { describeMatch, yearSpans, type DateMatch, type HolidayDate, type ScheduleRule, type TargetRef } from '@roofline/shared';
 import { useSnap, useStore } from '../store.tsx';
 import { Dialog, Field, usePreviewCtx } from '../components/common.tsx';
@@ -241,16 +241,33 @@ function FallbackDialog({ onClose }: { onClose: () => void }) {
 
 function TimeInput({ id, value, onCommit }: { id: string; value: string; onCommit: (v: string) => void }) {
   const [v, setV] = useState(value);
-  useEffect(() => setV(value), [value]);
+  const editing = useRef(false);
+  // Do not let a snapshot overwrite what is being typed.
+  useEffect(() => {
+    if (!editing.current) setV(value);
+  }, [value]);
+  const timer = useRef<number | undefined>(undefined);
+  const commit = (next: string) => {
+    window.clearTimeout(timer.current);
+    if (/^\d{2}:\d{2}$/.test(next) && next !== value) onCommit(next);
+  };
   return (
     <input
       id={id}
       type="time"
       className="input"
       value={v}
+      onFocus={() => (editing.current = true)}
       onChange={(e) => {
-        setV(e.target.value);
-        if (/^\d{2}:\d{2}$/.test(e.target.value)) onCommit(e.target.value);
+        const next = e.target.value;
+        setV(next);
+        // Save once typing settles (or on blur), not on every keystroke.
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => commit(next), 800);
+      }}
+      onBlur={() => {
+        editing.current = false;
+        commit(v);
       }}
     />
   );

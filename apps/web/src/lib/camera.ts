@@ -32,11 +32,25 @@ const MAX_WIDTH = 1280;
 export function cameraGrabber(video: HTMLVideoElement, stream: MediaStream): FrameGrabber {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  // Never wait forever: if the camera stops delivering frames (page hidden, track ended, video
+  // removed), give up after a moment so the scan loop can notice and stop.
   const nextFrame = () =>
-    new Promise<void>((resolve) => {
+    new Promise<void>((resolve, reject) => {
+      if (stream.getVideoTracks().every((t) => t.readyState === 'ended') || !video.isConnected) {
+        reject(new Error('The camera stopped'));
+        return;
+      }
       const v = video as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number };
-      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => resolve());
-      else setTimeout(resolve, 40);
+      const timer = setTimeout(() => (video.isConnected ? resolve() : reject(new Error('The camera stopped'))), 1500);
+      if (v.requestVideoFrameCallback)
+        v.requestVideoFrameCallback(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      else {
+        clearTimeout(timer);
+        setTimeout(resolve, 40);
+      }
     });
   const capture = (): GrayImage => {
     const w = video.videoWidth;

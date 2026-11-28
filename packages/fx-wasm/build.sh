@@ -27,7 +27,7 @@ if [ "${1:-wasm}" = native ]; then
   exit 0
 fi
 
-EXPORTS=_fxw_init,_fxw_segments,_fxw_segment,_fxw_reset,_fxw_write_file,_fxw_clear_files,_fxw_reload_palettes,_fxw_tick,_fxw_length,_fxw_mode_data,_fxw_mode_count,_fxw_seed,_malloc,_free
+EXPORTS=_fxw_init,_fxw_segments,_fxw_segment,_fxw_reset,_fxw_write_file,_fxw_clear_files,_fxw_reload_palettes,_fxw_tick,_fxw_length,_fxw_max_segments,_fxw_mode_data,_fxw_mode_count,_fxw_seed,_malloc,_free
 EMFLAGS="-sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createWledFx -sENVIRONMENT=web,worker,node -sALLOW_MEMORY_GROWTH=1
          -sEXPORTED_FUNCTIONS=$EXPORTS -sEXPORTED_RUNTIME_METHODS=HEAPU8,UTF8ToString,stringToUTF8,lengthBytesUTF8
          -sFILESYSTEM=0 -sASSERTIONS=0 -sSTACK_SIZE=1048576"

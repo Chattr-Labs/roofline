@@ -52,6 +52,8 @@ interface TryOut {
   until: number;
   label: string;
   segments: Record<string, SegmentLook>;
+  /** sectionId -> own look, for the look being tried. */
+  sections: Record<string, SegmentLook>;
   timer: NodeJS.Timeout;
   /** Power fields to put back when the try ends (the try may have switched the lights on). */
   restore: Pick<Runtime, 'power' | 'powerOverride' | 'powerOverrideUntil'> | null;
@@ -298,7 +300,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     const sectionSegments: Record<string, SegmentLook> = {};
     for (const sec of sections) {
       const sh = showing[sec.rooflineId];
-      const own = sh && sh.source !== 'try' && sh.segment ? looks.get(sh.lookId ?? '')?.sections?.[sec.id] : undefined;
+      const own = !sh?.segment ? undefined : sh.source === 'try' ? this.tryOut?.sections[sec.id] : looks.get(sh.lookId ?? '')?.sections?.[sec.id];
       if (own) sectionSegments[sec.id] = own;
     }
     const controller = this.db.getController();
@@ -551,7 +553,7 @@ export class Engine extends EventEmitter<EngineEvents> {
   }
 
   /** "Try on the real lights": show temporarily, restore after `seconds`. */
-  async tryOn(label: string, segments: Record<string, SegmentLook>, seconds = 20) {
+  async tryOn(label: string, segments: Record<string, SegmentLook>, seconds = 20, sections: Record<string, SegmentLook> = {}) {
     this.cancelTry(false);
     const timer = setTimeout(() => !this.stopped && this.cancelTry(true), seconds * 1000);
     const rt = this.db.getRuntime();
@@ -560,7 +562,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       restore = { power: rt.power, powerOverride: rt.powerOverride, powerOverrideUntil: rt.powerOverrideUntil ?? null };
       this.updateRuntime(this.powerPatch(true));
     }
-    this.tryOut = { until: Date.now() + seconds * 1000, label, segments, timer, restore };
+    this.tryOut = { until: Date.now() + seconds * 1000, label, segments, sections, timer, restore };
     await this.apply('try on', true);
   }
 

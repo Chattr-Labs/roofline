@@ -51,6 +51,8 @@ export function Scan() {
   const streamRef = useRef<MediaStream | null>(null);
   const pausedRef = useRef(false);
   const cancelRef = useRef(false);
+  const scanningRef = useRef(false);
+  const lastFrameRef = useRef(-1);
   const wakeRef = useRef<{ release(): Promise<void> } | null>(null);
 
   const rooflines = [...snap.rooflines].sort((a, b) => a.order - b.order);
@@ -101,16 +103,45 @@ export function Scan() {
     };
   }, [source, phase]);
 
-  // Leaving the page mid-scan cancels it (run() stops the scan on the server).
+  // Leaving the page mid-scan cancels it. Stop the scan and release the screen here directly:
+  // run() may be waiting on a camera that has just been switched off.
   useEffect(
     () => () => {
-      cancelRef.current = true;
+      if (scanningRef.current) {
+        cancelRef.current = true;
+        void request('POST', '/api/scan/stop').catch(() => {});
+        void wakeRef.current?.release().catch(() => {});
+        wakeRef.current = null;
+      }
     },
     [],
   );
 
+  // The browser drops the wake lock when the page is hidden; ask again when it is back.
+  useEffect(() => {
+    if (phase !== 'scanning') return;
+    const again = async () => {
+      if (document.visibilityState !== 'visible' || wakeRef.current) return;
+      try {
+        wakeRef.current = (await (navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock?.request('screen')) ?? null;
+      } catch {
+        /* not available */
+      }
+    };
+    document.addEventListener('visibilitychange', again);
+    return () => document.removeEventListener('visibilitychange', again);
+  }, [phase]);
+
   const waitWhilePaused = async () => {
-    while (pausedRef.current && !cancelRef.current) await sleep(150);
+    let idle = 0;
+    while (pausedRef.current && !cancelRef.current) {
+      await sleep(150);
+      // Keep the server's scan alive while paused (it gives up after 90 s without a frame).
+      if ((idle += 150) >= 30_000) {
+        idle = 0;
+        await request('POST', '/api/scan/frame', { frame: lastFrameRef.current }).catch(() => {});
+      }
+    }
     if (cancelRef.current) throw new Cancelled();
   };
 
@@ -127,6 +158,7 @@ export function Scan() {
     }
     cancelRef.current = false;
     pausedRef.current = false;
+    scanningRef.current = true;
     setPaused(false);
     setPhase('scanning');
     try {
@@ -155,9 +187,11 @@ export function Scan() {
       };
       const show = async (frame: number): Promise<GrayImage> => {
         await waitWhilePaused();
+        lastFrameRef.current = frame;
         await request('POST', '/api/scan/frame', { frame });
         await sleep(grabber.settleMs);
         const im = await grabber.grab();
+        if (cancelRef.current) throw new Cancelled();
         k++;
         const elapsed = (performance.now() - t0) / 1000;
         setProgress({
@@ -187,6 +221,7 @@ export function Scan() {
         setProgress((p) => ({ ...p, found: { ...found } }));
       }
 
+      if (cancelRef.current) throw new Cancelled();
       setPhase('finishing');
       await request('POST', '/api/scan/stop');
       const map = assembleMap(
@@ -206,12 +241,14 @@ export function Scan() {
       sessionStorage.setItem(SCAN_RESULT_KEY, JSON.stringify(stored));
       const up = await fetch(`/api/photo?w=${photo.width}&h=${photo.height}`, { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: photo.blob });
       if (!up.ok) showError('The background photo could not be saved.');
-      navigate('/map?review=1');
+      // Only take the user to the review if they are still on this page.
+      if (!cancelRef.current) navigate('/map?review=1');
     } catch (e) {
       await request('POST', '/api/scan/stop').catch(() => {});
       if (!(e instanceof Cancelled)) showError(`Scan stopped: ${(e as Error).message}`);
       setPhase('setup');
     } finally {
+      scanningRef.current = false;
       await wakeRef.current?.release().catch(() => {});
       wakeRef.current = null;
     }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { playlistCycleSeconds, type Playlist } from '@roofline/shared';
 import { useSnap, useStore } from '../store.tsx';
@@ -44,10 +44,21 @@ export function Playlists() {
 
   // Load the draft when switching playlists, or when the saved copy changes and nothing is unsaved.
   const savedKey = saved ? JSON.stringify(saved) : isNew ? 'new' : '';
+  const shownId = useRef<string | undefined>(undefined);
+  const lastSaved = useRef('');
   useEffect(() => {
-    setDraft(saved ? structuredClone(saved) : isNew ? blank() : null);
-    setSel(0);
-    setFast(false);
+    const switched = shownId.current !== id;
+    // Keep unsaved edits (and the selected step) when only the saved copy changed.
+    const clean = !draft || JSON.stringify(draft) === lastSaved.current;
+    if (switched || clean) {
+      setDraft(saved ? structuredClone(saved) : isNew ? blank() : null);
+      if (switched) {
+        setSel(0);
+        setFast(false);
+      }
+    }
+    shownId.current = id;
+    lastSaved.current = saved ? JSON.stringify(saved) : '';
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, savedKey]);
 

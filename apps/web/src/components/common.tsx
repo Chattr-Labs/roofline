@@ -236,7 +236,21 @@ export function LiveHouse({
       const st = stateRef.current;
       if (!st.preview) {
         const fresh = performance.now() - liveAt.current < 2000;
-        if (st.s.lightsOn && st.s.controller.online && fresh && liveRef.current) return liveRef.current;
+        const live = liveRef.current;
+        if (st.s.lightsOn && st.s.controller.online && fresh && live) {
+          // On long strips WLED streams only every nth LED; spread it over the whole strip.
+          const n = live.length / 3;
+          if (n >= st.ledCount) return live;
+          const step = Math.ceil(st.ledCount / n);
+          const out = buf.current && buf.current.length === st.ledCount * 3 ? buf.current : new Uint8Array(st.ledCount * 3);
+          for (let i = 0; i < st.ledCount; i++) {
+            const j = Math.min(n - 1, Math.floor(i / step)) * 3;
+            out[i * 3] = live[j];
+            out[i * 3 + 1] = live[j + 1];
+            out[i * 3 + 2] = live[j + 2];
+          }
+          return (buf.current = out);
+        }
       }
       const wasm = st.slot ? fxPreview.read(st.slot, t * 1000) : null;
       if (wasm) return wasm;

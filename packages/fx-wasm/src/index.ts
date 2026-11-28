@@ -41,6 +41,9 @@ export interface FxEngine {
   effects(): EffectMeta[];
 }
 
+/** WLED's segment limit on an ESP32 without PSRAM. */
+export const MAX_SEGMENTS = 32;
+
 let modulePromise: Promise<WasmModule> | null = null;
 
 export function loadWledFx(opts: { locateFile?: (path: string) => string } = {}): Promise<WasmModule> {
@@ -79,7 +82,7 @@ export async function createFxEngine(ledCount: number, opts: { locateFile?: (pat
     setState(state) {
       if (typeof state.bri === 'number') master = Math.max(0, Math.min(255, state.bri));
       if (typeof state.on === 'boolean') on = state.on;
-      const segs = state.seg.filter((s): s is WledSegmentOut => 'fx' in s && s.stop > s.start);
+      const segs = state.seg.filter((s): s is WledSegmentOut => 'fx' in s && s.stop > s.start).slice(0, MAX_SEGMENTS);
       m._fxw_segments(Math.max(1, segs.length));
       if (segs.length === 0) {
         m._fxw_segment(0, 0, ledCount, 0, 128, 128, 128, 128, 16, 0, 0, 0, 0, 255, 0);
@@ -97,6 +100,7 @@ export async function createFxEngine(ledCount: number, opts: { locateFile?: (pat
     },
     tick(ms) {
       const p = m._fxw_tick(Math.max(0, Math.floor(ms)) >>> 0);
+      // Read HEAPU8 fresh each time: memory growth replaces the buffer and detaches old views.
       const view = m.HEAPU8.subarray(p, p + ledCount * 3);
       if (!on) return new Uint8Array(ledCount * 3);
       if (master === 255) return view;

@@ -71,13 +71,14 @@ export function MapReview() {
 
   // ---------- pointer interaction ----------
 
-  const drag = useRef<{ kind: 'point'; index: number } | { kind: 'range'; from: number } | null>(null);
+  const drag = useRef<{ kind: 'point'; index: number; x0: number; y0: number; dx: number; dy: number; moved: boolean } | { kind: 'range'; from: number } | null>(null);
   const aspect = photo ? photo.width / photo.height : 2;
 
-  const nearest = (x: number, y: number, maxDist: number): number | null => {
+  const nearest = (x: number, y: number, maxDist: number, only?: { start: number; count: number }): number | null => {
     let best: number | null = null;
     let bestD = maxDist;
     for (const p of pts) {
+      if (only && (p.index < only.start || p.index >= only.start + only.count)) continue;
       // Distance in units of the canvas width, so "2 % of the width" is the same both ways.
       const d = Math.hypot(p.x - x, (p.y - y) / aspect);
       if (d < bestD) {
@@ -96,7 +97,11 @@ export function MapReview() {
         drag.current = null;
         return;
       }
-      if (mode === 'nudge') drag.current = { kind: 'point', index: i };
+      if (mode === 'nudge') {
+        const p = pts.find((q) => q.index === i)!;
+        // Keep the grab offset so the light does not jump under the finger.
+        drag.current = { kind: 'point', index: i, x0: x, y0: y, dx: p.x - x, dy: p.y - y, moved: false };
+      }
       else {
         drag.current = { kind: 'range', from: i };
         setSelection({ first: i, last: i });
@@ -106,17 +111,19 @@ export function MapReview() {
     const d = drag.current;
     if (!d) return;
     if (d.kind === 'point') {
-      if (kind === 'move' || kind === 'up') {
-        const cx = Math.max(0, Math.min(1, x));
-        const cy = Math.max(0, Math.min(1, y));
+      // A tap is not a drag: only move once the pointer has really moved.
+      if (!d.moved && Math.hypot(x - d.x0, (y - d.y0) / aspect) > 0.004) d.moved = true;
+      if (d.moved && (kind === 'move' || kind === 'up')) {
+        const cx = Math.max(0, Math.min(1, x + d.dx));
+        const cy = Math.max(0, Math.min(1, y + d.dy));
         setPoints((prev) => (prev ?? []).map((p) => (p.index === d.index ? { ...p, x: cx, y: cy, estimated: false } : p)));
         setDirty(true);
       }
     } else {
-      const i = nearest(x, y, 0.05);
+      // Keep a section inside one roofline: only look at that roofline's lights.
+      const r = rooflineOf(d.from);
+      const i = nearest(x, y, 0.05, r ?? undefined);
       if (i !== null) {
-        // Keep a section inside one roofline.
-        const r = rooflineOf(d.from);
         const clamped = r ? Math.max(r.start, Math.min(r.start + r.count - 1, i)) : i;
         setSelection({ first: Math.min(d.from, clamped), last: Math.max(d.from, clamped) });
       }

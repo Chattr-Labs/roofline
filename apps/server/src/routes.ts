@@ -189,7 +189,15 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
       else if (look) segments[id] = cleanSegment(resolveLookSegment(look, id, rooflines));
     }
     if (Object.keys(segments).length === 0) throw new HttpError(400, 'Nothing to try');
-    await engine.tryOn(b.label ?? look?.name ?? 'Preview', segments, num(b.seconds ?? 20, 'seconds', 3, 120));
+    // Section looks of the tried look, for the rooflines being tried.
+    const sections: Record<string, SegmentLook> = {};
+    if (look && !b.segment) {
+      for (const sec of db.listSections()) {
+        const own = look.sections?.[sec.id];
+        if (own && ids.includes(sec.rooflineId)) sections[sec.id] = cleanSegment(own);
+      }
+    }
+    await engine.tryOn(b.label ?? look?.name ?? 'Preview', segments, num(b.seconds ?? 20, 'seconds', 3, 120), sections);
     return ok(reply);
   });
   app.post('/api/try/cancel', async (_req, reply) => {
@@ -259,7 +267,9 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
     const { id } = req.params as { id: string };
     const p = db.listPalettes().find((x) => x.id === id);
     if (!p) throw new HttpError(404, 'No such palette');
-    const users = db.listLooks().filter((l) => Object.values(l.segments).some((s) => s.source.kind === 'palette' && s.source.paletteId === id));
+    const users = db
+      .listLooks()
+      .filter((l) => [...Object.values(l.segments), ...Object.values(l.sections ?? {})].some((s) => s.source.kind === 'palette' && s.source.paletteId === id));
     if (users.length) throw new HttpError(409, `Used in ${users.map((l) => `"${l.name}"`).join(', ')}. Change those looks first.`);
     db.deletePalette(id);
     releaseSlot(db, p.deviceSlot);

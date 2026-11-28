@@ -24,6 +24,8 @@ interface Slot {
   leds: number;
   offset: number;
   segments: WledSegmentOut[];
+  /** False when the slot did not fit (LED or segment budget): callers fall back to the approximation. */
+  fits: boolean;
 }
 
 type Listener = () => void;
@@ -90,7 +92,7 @@ class FxPreview {
         offset += s.leds;
       }
     }
-    this.slots.set(id, { id, leds: Math.min(leds, STRIP), offset: Math.min(offset, STRIP - leds), segments: [] });
+    this.slots.set(id, { id, leds, offset, segments: [], fits: offset + leds <= STRIP });
     this.dirty = true;
     void this.load();
     return id;
@@ -116,11 +118,12 @@ class FxPreview {
     this.dirty = false;
     const seg: WledSegmentOut[] = [];
     for (const s of this.slots.values()) {
-      for (const g of s.segments) {
-        if (seg.length >= MAX_SEGMENTS) break;
-        seg.push({ ...g, id: seg.length, start: s.offset + g.start, stop: s.offset + Math.min(g.stop, s.leds) });
-      }
+      s.fits = s.offset + s.leds <= STRIP && seg.length + s.segments.length <= MAX_SEGMENTS;
+      if (!s.fits) continue;
+      for (const g of s.segments) seg.push({ ...g, id: seg.length, start: s.offset + g.start, stop: s.offset + Math.min(g.stop, s.leds) });
     }
+    // Changing segments can allocate (and grow wasm memory): never reuse a frame from before.
+    this.frameAt = -1;
     if (this.forceApply) {
       // Re-send every palette even if unchanged: point at 0 first so WLED applies it again.
       this.forceApply = false;
@@ -134,6 +137,7 @@ class FxPreview {
     const slot = this.slots.get(id);
     if (!slot || !this.engine) return null;
     this.apply();
+    if (!slot.fits) return null;
     if (ms !== this.frameAt) {
       this.frame = this.engine.tick(ms);
       this.frameAt = ms;
@@ -161,7 +165,7 @@ export function previewSegments(
     power: true,
     brightness: 255,
     transition: 0,
-    maxSegments: 16,
+    maxSegments: MAX_SEGMENTS, // like the controller (WLED on ESP32: 32)
     wledVersion: FX_VERSION,
   });
   return state.seg.filter((s): s is WledSegmentOut => 'fx' in s);

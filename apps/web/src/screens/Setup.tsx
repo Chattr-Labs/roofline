@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Roofline, Settings } from '@roofline/shared';
 import { useSnap, useStore } from '../store.tsx';
 import { Field } from '../components/common.tsx';
@@ -134,8 +134,15 @@ export function Setup() {
 function SettingsPanel({ settings }: { settings: Settings }) {
   const { act, showError } = useStore();
   const [s, setS] = useState(settings);
-  useEffect(() => setS(settings), [settings]);
-  const dirty = JSON.stringify(s) !== JSON.stringify(settings);
+  const key = JSON.stringify(settings);
+  const base = useRef(key);
+  // Adopt new server settings only when nothing here is unsaved.
+  useEffect(() => {
+    setS((cur) => (JSON.stringify(cur) === base.current ? settings : cur));
+    base.current = key;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  const dirty = JSON.stringify(s) !== key;
   const locate = () => {
     if (!navigator.geolocation) return showError('This browser cannot share its location');
     navigator.geolocation.getCurrentPosition(

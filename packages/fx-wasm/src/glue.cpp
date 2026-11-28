@@ -191,7 +191,12 @@ API int fxw_init(int ledCount) {
 /** Keep exactly `n` segments (extras are removed). */
 API void fxw_segments(int n) {
   if (n < 1) n = 1;
-  while ((int)strip.getSegmentsNum() < n) strip.appendSegment(0, 0);
+  if (n > (int)strip.getMaxSegments()) n = strip.getMaxSegments();  // WLED caps segments (32)
+  while ((int)strip.getSegmentsNum() < n) {
+    unsigned before = strip.getSegmentsNum();
+    strip.appendSegment(0, 0);
+    if (strip.getSegmentsNum() == before) break;  // allocation refused
+  }
   for (int i = n; i < (int)strip.getSegmentsNum(); i++) strip.getSegment(i).deactivate();
   strip.purgeSegments();
 }
@@ -245,6 +250,7 @@ API const uint8_t *fxw_tick(uint32_t ms) {
 }
 
 API int fxw_length() { return (int)g_len; }
+API int fxw_max_segments() { return strip.getMaxSegments(); }
 /** WLED's effect metadata string for id: "Name@sliders;colors;palette;flags;defaults". */
 API const char *fxw_mode_data(int id) { return strip.getModeData((unsigned)id); }
 API int fxw_mode_count() { return strip.getModeCount(); }

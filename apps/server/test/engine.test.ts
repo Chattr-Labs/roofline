@@ -391,3 +391,20 @@ describe('manual playlist epochs', () => {
     expect(t.db.getRuntime().manualSinceBy!.upper).not.toBe(before);
   });
 });
+
+describe('web review regressions (server side)', () => {
+  it('trying a look on the real lights includes its section looks', async () => {
+    await t.api('PUT', '/api/map', { sections: [{ id: 'left', rooflineId: 'upper', name: 'Left gable', first: 442, last: 499 }] });
+    const look = { name: 'Gable test', segments: { upper: { fx: 0, colors: [[255, 0, 0]] } }, sameAs: { lower: 'upper' }, sections: { left: { fx: 0, colors: [[0, 255, 0]] } } };
+    await t.api('POST', '/api/try', { look, label: 'Gable test' });
+    expect(t.mockState().seg.find((s) => s.start === 442)).toMatchObject({ stop: 500 });
+    t.engine.cancelTry(false);
+  });
+
+  it('refuses to delete a palette a section look uses', async () => {
+    await t.api('PUT', '/api/map', { sections: [{ id: 'left', rooflineId: 'upper', name: 'Left gable', first: 442, last: 499 }] });
+    const p = await t.api('POST', '/api/palettes', { name: 'Only in a section', stops: [{ pos: 0, color: [1, 2, 3] }] });
+    await t.api('POST', '/api/looks', { name: 'Uses it', segments: { upper: { fx: 0 } }, sameAs: {}, sections: { left: { fx: 28, source: { kind: 'palette', paletteId: p.palette.id } } } });
+    await expect(t.api('DELETE', `/api/palettes/${p.palette.id}`)).rejects.toMatchObject({ status: 409 });
+  });
+});

@@ -90,9 +90,13 @@ export function House(props: HouseProps) {
       return;
     }
     const img = new Image();
-    img.src = photoUrl;
+    let current = true;
     img.onload = () => {
-      photoRef.current = img;
+      if (current) photoRef.current = img; // a slower, older photo must not replace a newer one
+    };
+    img.src = photoUrl;
+    return () => {
+      current = false;
     };
   }, [photoUrl]);
 

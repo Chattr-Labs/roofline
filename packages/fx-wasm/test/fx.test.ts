@@ -75,4 +75,11 @@ describe.skipIf(!built)('WLED effects in WebAssembly', () => {
     }
     expect(dark).toEqual([]);
   }, 60000);
+
+  it('copes with more segments than WLED allows', async () => {
+    const fx = await createFxEngine(400);
+    const seg = (i: number) => ({ id: i, start: i * 10, stop: i * 10 + 10, fx: 0, sx: 128, ix: 128, c1: 128, c2: 128, c3: 16, o1: false, o2: false, o3: false, pal: 5, col: [[255, 0, 0], [0, 0, 0], [0, 0, 0]], on: true, bri: 255, rev: false, mi: false });
+    fx.setState({ seg: Array.from({ length: 40 }, (_, i) => seg(i)) as never });
+    expect(fx.tick(1000)).toHaveLength(1200);
+  });
 });
