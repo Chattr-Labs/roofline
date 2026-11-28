@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { defaultSegmentLook, simulateSegment, type EffectMeta, type SegmentLook } from '@roofline/shared';
 import { useSnap, useStore } from '../store.tsx';
-import { Field, LiveHouse, Segmented, Slider255, SubTabs, usePreviewCtx } from '../components/common.tsx';
+import { Field, LiveHouse, Segmented, Slider255, SubTabs, useFxSlot, usePreviewCtx } from '../components/common.tsx';
 import { segmentStops, type PreviewContext } from '../lib/preview.ts';
+import { cardSegment, fxPreview } from '../lib/fxPreview.ts';
 
 const CATEGORIES: Record<string, number[]> = {
   Calm: [0, 2, 12, 65, 63, 67, 110],
@@ -29,27 +30,52 @@ function useFavorites() {
   return { fav, toggle };
 }
 
-/** Animated mini strips for every visible card, drawn in one animation loop. */
-function useStrips(canvases: React.RefObject<Map<number, HTMLCanvasElement>>, segFor: (fx: number) => SegmentLook, ctx: PreviewContext) {
-  const ref = useRef({ segFor, ctx });
-  ref.current = { segFor, ctx };
+const CARD_LEDS = 48;
+const PAGE = 28; // WLED allows 32 segments: up to 4 for house previews, 28 cards
+
+/**
+ * Animated mini strips for the visible cards, drawn in one animation loop. Uses WLED's real
+ * effect code (WebAssembly) when it has loaded, the approximation until then.
+ */
+function useStrips(canvases: React.RefObject<Map<number, HTMLCanvasElement>>, shown: number[], segFor: (fx: number) => SegmentLook, ctx: PreviewContext) {
+  const slot = useFxSlot(PAGE * CARD_LEDS);
+  const ref = useRef({ segFor, ctx, shown, slot: slot.id });
+  ref.current = { segFor, ctx, shown, slot: slot.id };
+  useEffect(() => fxPreview.setPalettes(ctx.palettes), [ctx.palettes, slot.ready]);
+  useEffect(() => {
+    if (!slot.id) return;
+    fxPreview.setSegments(
+      slot.id,
+      shown.map((fx, i) => {
+        const seg = cardSegment(CARD_LEDS, segFor(fx), ctx.palettes);
+        return { ...seg, start: i * CARD_LEDS, stop: (i + 1) * CARD_LEDS };
+      }),
+    );
+  });
   useEffect(() => {
     let raf = 0;
-    const N = 48;
-    const buf = new Uint8Array(N * 3);
+    const buf = new Uint8Array(CARD_LEDS * 3);
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
-      const t = now / 1000;
-      for (const [fx, c] of canvases.current!) {
-        const seg = ref.current.segFor(fx);
-        simulateSegment({ fx, sx: seg.sx, ix: seg.ix, colors: seg.colors, stops: segmentStops(seg, ref.current.ctx), bri: 1, on: true }, N, t, buf, 0);
+      const r = ref.current;
+      const wasm = r.slot ? fxPreview.read(r.slot, now) : null;
+      r.shown.forEach((fx, idx) => {
+        const c = canvases.current!.get(fx);
+        if (!c) return;
+        let px: Uint8Array;
+        if (wasm) px = wasm.subarray(idx * CARD_LEDS * 3, (idx + 1) * CARD_LEDS * 3);
+        else {
+          const seg = r.segFor(fx);
+          simulateSegment({ fx, sx: seg.sx, ix: seg.ix, colors: seg.colors, stops: segmentStops(seg, r.ctx), bri: 1, on: true }, CARD_LEDS, now / 1000, buf, 0);
+          px = buf;
+        }
         const g = c.getContext('2d')!;
-        const w = c.width / N;
-        for (let i = 0; i < N; i++) {
-          g.fillStyle = `rgb(${buf[i * 3]},${buf[i * 3 + 1]},${buf[i * 3 + 2]})`;
+        const w = c.width / CARD_LEDS;
+        for (let i = 0; i < CARD_LEDS; i++) {
+          g.fillStyle = `rgb(${px[i * 3]},${px[i * 3 + 1]},${px[i * 3 + 2]})`;
           g.fillRect(Math.floor(i * w), 0, Math.ceil(w), c.height);
         }
-      }
+      });
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
@@ -70,7 +96,7 @@ export function Effects() {
     defaultSegmentLook({ fx: 28, sx: 90, ix: 128, source: snap.palettes[0] ? { kind: 'palette', paletteId: snap.palettes[0].id } : { kind: 'colors' }, colors: [[255, 59, 48], [255, 255, 255], [0, 0, 0]] }),
   );
   const canvases = useRef(new Map<number, HTMLCanvasElement>());
-  useStrips(canvases, (fx) => ({ ...seg, fx, sx: fx === seg.fx ? seg.sx : 110, ix: fx === seg.fx ? seg.ix : 128 }), ctx);
+  const [page, setPage] = useState(0);
 
   const effects: EffectMeta[] = useMemo(() => ctx.effects.filter((e) => !e.hidden && !(e.flags.includes('2') && !e.flags.includes('1'))), [ctx.effects]);
   const shown = effects.filter((e) => {
@@ -79,6 +105,15 @@ export function Effects() {
     if (filter === 'All effects') return true;
     return CATEGORIES[filter]?.includes(e.id);
   });
+  useEffect(() => setPage(0), [filter, q]);
+  const pages = Math.max(1, Math.ceil(shown.length / PAGE));
+  const visible = shown.slice(page * PAGE, page * PAGE + PAGE);
+  const cardSeg = (fx: number): SegmentLook => {
+    if (fx === seg.fx) return seg;
+    const d = ctx.effects[fx]?.defaults ?? {};
+    return { ...seg, fx, sx: d.sx ?? 128, ix: d.ix ?? 128, c1: d.c1 ?? 128, c2: d.c2 ?? 128, c3: d.c3 ?? 16, o1: !!d.o1, o2: !!d.o2, o3: !!d.o3 };
+  };
+  useStrips(canvases, visible.map((e) => e.id), cardSeg, ctx);
   const meta = ctx.effects[seg.fx];
   const pick = (e: EffectMeta) => {
     const d = e.defaults;
@@ -109,10 +144,10 @@ export function Effects() {
           ))}
         </div>
         <p className="hint" style={{ color: 'var(--faint)' }}>
-          Every preview plays in the palette you have picked, here {paletteName}. Previews are close but not exact until WLED's own effect code runs in the browser.
+          Every preview plays in the palette you have picked, here {paletteName}. Previews run WLED's own effect code in your browser.
         </p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 14 }}>
-          {shown.map((e) => (
+          {visible.map((e) => (
             <div key={e.id} className={`look-card ${e.id === seg.fx ? 'on' : ''}`} style={{ position: 'relative', padding: 0 }}>
               <button onClick={() => pick(e)} style={{ all: 'unset', cursor: 'pointer', padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }} aria-pressed={e.id === seg.fx}>
                 <canvas
@@ -136,6 +171,19 @@ export function Effects() {
             </div>
           ))}
         </div>
+        {pages > 1 && (
+          <div className="row" style={{ gap: 10 }}>
+            <button className="btn sm" disabled={page === 0} onClick={() => setPage(page - 1)}>
+              Previous
+            </button>
+            <span className="muted">
+              Page {page + 1} of {pages}
+            </span>
+            <button className="btn sm" disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>
+              Next
+            </button>
+          </div>
+        )}
         {shown.length === 0 && <p className="hint">{effects.length ? 'No effects match.' : 'Effect list loads once the controller has been reached.'}</p>}
       </main>
       <aside>

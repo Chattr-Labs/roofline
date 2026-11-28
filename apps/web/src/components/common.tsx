@@ -4,6 +4,23 @@ import { resolveLookSegment, type MapPoint, type Section, type SegmentLook } fro
 import { request, useSnap, useStore } from '../store.tsx';
 import { simulateFrame, totalLeds, type PreviewContext } from '../lib/preview.ts';
 import { House, type FrameSource } from './House.tsx';
+import { fxPreview, previewSegments } from '../lib/fxPreview.ts';
+
+/** A block of LEDs on the shared WebAssembly strip, for as long as the component is mounted. */
+export function useFxSlot(leds: number) {
+  const [id, setId] = useState(0);
+  const [ready, setReady] = useState(fxPreview.ready);
+  useEffect(() => {
+    const slotId = fxPreview.register(leds);
+    setId(slotId);
+    const off = fxPreview.onReady(() => setReady(true));
+    return () => {
+      off();
+      fxPreview.unregister(slotId);
+    };
+  }, [leds]);
+  return { id, ready };
+}
 
 export function usePreviewCtx(): PreviewContext {
   const { snap, catalog } = useStore();
@@ -162,15 +179,25 @@ export function LiveHouse({
     return out;
   }, [s]);
   const buf = useRef<Uint8Array | undefined>(undefined);
-  const stateRef = useRef({ preview, scheduled, ctx, s, ledCount });
-  stateRef.current = { preview, scheduled, ctx, s, ledCount };
+  // WLED's real effects (WebAssembly) render the preview; the approximation is a fallback.
+  const slot = useFxSlot(ledCount);
+  const simulated = preview ?? scheduled;
+  useEffect(() => fxPreview.setPalettes(s.palettes), [s.palettes, slot.ready]);
+  useEffect(() => {
+    if (slot.id) fxPreview.setSegments(slot.id, previewSegments(simulated, s.rooflines, s.palettes));
+  }, [slot.id, slot.ready, simulated, s.rooflines, s.palettes]);
+  const stateRef = useRef({ preview, scheduled, ctx, s, ledCount, slot: slot.id });
+  stateRef.current = { preview, scheduled, ctx, s, ledCount, slot: slot.id };
   const source: FrameSource = useCallback(
     (t) => {
       const st = stateRef.current;
-      if (st.preview) return (buf.current = simulateFrame(st.preview, st.s.rooflines, st.ledCount, t, st.ctx, buf.current));
-      const fresh = performance.now() - liveAt.current < 2000;
-      if (st.s.lightsOn && st.s.controller.online && fresh && liveRef.current) return liveRef.current;
-      return (buf.current = simulateFrame(st.scheduled, st.s.rooflines, st.ledCount, t, st.ctx, buf.current));
+      if (!st.preview) {
+        const fresh = performance.now() - liveAt.current < 2000;
+        if (st.s.lightsOn && st.s.controller.online && fresh && liveRef.current) return liveRef.current;
+      }
+      const wasm = st.slot ? fxPreview.read(st.slot, t * 1000) : null;
+      if (wasm) return wasm;
+      return (buf.current = simulateFrame(st.preview ?? st.scheduled, st.s.rooflines, st.ledCount, t, st.ctx, buf.current));
     },
     [liveAt, liveRef],
   );

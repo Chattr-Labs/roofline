@@ -16,6 +16,7 @@ import {
   type PaletteStop,
   type RGB,
 } from '@roofline/shared';
+import type { FxEngine } from '@roofline/fx-wasm';
 
 const FIX = new URL('../fixtures/wled-16.0.1/', import.meta.url);
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(name, FIX), 'utf8'));
@@ -30,8 +31,9 @@ export interface MockOptions {
   realtimeTimeout?: number;
   /** Frames per second of the live stream. */
   liveFps?: number;
-  /** Start with the controller's recorded state (two segments, lights off). */
   log?: (msg: string) => void;
+  /** Animate with WLED's real effect code when packages/fx-wasm is built (default true). */
+  realEffects?: boolean;
 }
 
 type Seg = Record<string, unknown> & { id: number; start: number; stop: number };
@@ -136,6 +138,13 @@ export async function startMockWled(opts: MockOptions = {}): Promise<MockWled> {
     }
     if (!state.on) return out;
     const master = Number(state.bri ?? 255) / 255;
+    if (fx) {
+      // WLED's own effect code (WebAssembly): the mock animates exactly like the controller.
+      syncFx();
+      const px = fx.tick(now - t0 + 1000);
+      for (let i = 0; i < out.length; i++) out[i] = Math.round(px[i] * master);
+      return out;
+    }
     const t = (now - t0) / 1000;
     for (const s of state.seg) {
       if (!s.on || s.stop <= s.start) continue;
@@ -159,6 +168,34 @@ export async function startMockWled(opts: MockOptions = {}): Promise<MockWled> {
       );
     }
     return out;
+  }
+
+  // Optional real-effects engine; falls back to the approximate simulator if not built.
+  let fx: FxEngine | null = null;
+  let fxStateKey = '';
+  let fxPaletteKey = '';
+  if (opts.realEffects !== false) {
+    try {
+      const mod = await import('@roofline/fx-wasm');
+      fx = await mod.createFxEngine(ledCount);
+    } catch {
+      fx = null;
+    }
+  }
+  function syncFx() {
+    if (!fx) return;
+    const pk = customPalettes().map((p) => JSON.stringify(p.stops)).join('|');
+    const sk = JSON.stringify(state.seg);
+    if (pk !== fxPaletteKey) {
+      fxPaletteKey = pk;
+      fx.setCustomPalettes(Object.fromEntries(customPalettes().map((p) => [200 - p.id, JSON.parse(files.get(`/palette${200 - p.id}.json`) ?? '{}')])));
+      fxStateKey = '';
+      fx.setState({ seg: state.seg.map((g) => ({ ...g, pal: 0 })) as never });
+    }
+    if (sk !== fxStateKey) {
+      fxStateKey = sk;
+      fx.setState({ seg: state.seg as never });
+    }
   }
 
   function mergeState(body: Record<string, unknown>) {

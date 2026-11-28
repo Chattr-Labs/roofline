@@ -14,7 +14,10 @@ Roofline is not an official WLED product.
 - **Looks** say exactly what each roofline does (effect, every slider, palette, colors), with
   "Same as upper". Named palettes; WLED's built-in palettes stay hidden unless you ask.
 - **Effects** browser with previews that never touch the lights, plus "Try on the real lights"
-  for 20 seconds.
+  for 20 seconds. Previews run WLED's own effect code compiled to WebAssembly, pinned to the
+  controller's firmware release.
+- **Public effect gallery** (`apps/web/gallery.html`): every WLED effect in your colors, as a
+  static page anyone can open. Deployed to GitHub Pages.
 - **Playlists**: ordered looks with durations, fade, shuffle, repeat or hold. Run by the server.
 - **Schedule**: date rules by priority (e.g. day after Thanksgiving to Jan 1), Home Assistant
   triggers ("game day"), a fallback look, on at sunset, off at a set time (later on weekends).
@@ -31,10 +34,14 @@ Roofline is not an official WLED product.
 Requires Node 24 and pnpm (the repo pins both in `mise.toml`).
 
 ```sh
+git submodule update --init --depth 1   # WLED source, for the effect previews
 pnpm install
+pnpm build:fx       # compile WLED's effects to WebAssembly (uses Docker if emcc is not installed)
 pnpm dev            # server with a built-in mock WLED controller + Vite
 pnpm dev --host     # same, reachable from other devices on your network
 ```
+
+Without `pnpm build:fx` everything still runs in development, with approximate effect previews.
 
 Open http://localhost:5173. The mock controller starts with sample looks, palettes, a schedule,
 a playlist and a sample map, and has a simulated camera so the whole scan can be tried on a
@@ -85,6 +92,7 @@ apps/server/        Fastify API + WebSocket, scheduler, playlists, WLED client, 
 apps/web/           React app (Vite)
 packages/shared/    Types, look-to-WLED compiler, schedule logic, scan encoder/decoder (pure, tested)
 packages/mock-wled/ Fake controller (JSON API, live stream, palette uploads, DDP, fake camera)
+packages/fx-wasm/   WLED's effect engine (submodule, unmodified) compiled to WebAssembly
 design/             The mockups the UI follows
 ```
 

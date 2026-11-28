@@ -11,6 +11,7 @@
     "start": "node src/main.ts"
   },
   "dependencies": {
+    "@roofline/fx-wasm": "workspace:*",
     "@roofline/shared": "workspace:*",
     "ws": "^8.23.1"
   },
