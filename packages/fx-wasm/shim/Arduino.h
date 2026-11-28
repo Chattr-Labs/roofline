@@ -14,6 +14,7 @@
 #include <string>
 #include <algorithm>
 #include <functional>
+#include <type_traits>
 #include <vector>
 
 typedef uint8_t byte;
@@ -82,8 +83,10 @@ class __FlashStringHelper;
 #define LSBFIRST 0
 #define MSBFIRST 1
 
+// Arduino's constrain is a macro; a function avoids double evaluation. Return by value: a
+// decltype of the conditional would be a reference to a parameter (dangling).
 template <class T, class L, class H>
-inline auto constrain(T x, L lo, H hi) -> decltype(x < lo ? lo : (x > hi ? hi : x)) {
+inline typename std::common_type<T, L, H>::type constrain(T x, L lo, H hi) {
   return x < lo ? lo : (x > hi ? hi : x);
 }
 inline long map(long x, long in_min, long in_max, long out_min, long out_max) {

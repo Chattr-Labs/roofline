@@ -61,4 +61,18 @@ describe.skipIf(!built)('WLED effects in WebAssembly', () => {
     expect(f[1]).toBeGreaterThan(200);
     expect(f[0]).toBeLessThan(30);
   });
+
+  it('every effect produces light (catches broken shims, e.g. constrain returning garbage)', async () => {
+    const fx = await createFxEngine(60);
+    const dark: string[] = [];
+    for (const e of fx.effects()) {
+      if (e.hidden || e.name === 'RSVD') continue;
+      fx.setState({ seg: [{ id: 0, start: 0, stop: 60, fx: e.id, sx: 128, ix: 128, c1: 128, c2: 128, c3: 16, o1: false, o2: false, o3: false, pal: 5, col: [[255, 0, 0], [0, 0, 255], [0, 255, 0]], on: true, bri: 255, rev: false, mi: false } as never] });
+      fx.reset();
+      let lit = false;
+      for (let t = 10000; t < 13000 && !lit; t += 24) lit = fx.tick(t).some((v) => v > 0);
+      if (!lit) dark.push(e.name);
+    }
+    expect(dark).toEqual([]);
+  }, 60000);
 });
