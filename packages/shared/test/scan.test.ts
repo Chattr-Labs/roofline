@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CHECK_BITS,
   assembleMap,
+  brightening,
   codeWord,
+  decodeWord,
+  settleTime,
   decodePass,
   gray,
   ledLit,
@@ -11,6 +15,7 @@ import {
   sampleHousePositions,
   ungray,
   type DecodedLed,
+  type GrayImage,
   type PassFrames,
   type ScanPlan,
   type SynthScene,
@@ -35,10 +40,10 @@ function capture(scene: SynthScene, plan: ScanPlan, seed = 7): PassFrames[] {
   return passes;
 }
 
-function decodeAll(scene: SynthScene, plan: ScanPlan) {
+function decodeAll(scene: SynthScene, plan: ScanPlan, frames = capture(scene, plan)) {
   const leds: DecodedLed[] = [];
   let rejected = 0;
-  for (const pf of capture(scene, plan)) {
+  for (const pf of frames) {
     const r = decodePass(plan, pf);
     leds.push(...r.leds);
     rejected += r.rejected;
@@ -56,12 +61,17 @@ describe('gray code', () => {
       expect(x & (x - 1)).toBe(0);
     }
   });
-  it('code words have even parity', () => {
+  it('code words decode back to their slot, and any single wrong bit is caught', () => {
     for (let k = 0; k < 256; k++) {
-      let c = 0;
-      for (let w = codeWord(k, 8); w; w &= w - 1) c++;
-      expect(c % 2).toBe(0);
+      const w = codeWord(k, 8);
+      expect(decodeWord(w, 8)).toBe(k);
+      for (let b = 0; b < 8 + CHECK_BITS; b++) expect(decodeWord(w ^ (1 << b), 8)).toBeNull();
     }
+  });
+  it('lets few random words through', () => {
+    let ok = 0;
+    for (let w = 0; w < 1 << (8 + CHECK_BITS); w++) if (decodeWord(w, 8) !== null) ok++;
+    expect(ok / (1 << (8 + CHECK_BITS))).toBe(1 / 8);
   });
 });
 
@@ -69,7 +79,7 @@ describe('makeScanPlan', () => {
   it('sizes the plan for the owner controller (829 LEDs)', () => {
     const plan = makeScanPlan(829, 4);
     expect(plan.bits).toBe(8);
-    expect(plan.frames).toHaveLength(4 * (2 + 2 * 9));
+    expect(plan.frames).toHaveLength(4 * (2 + 2 * (8 + CHECK_BITS)));
   });
   it('lights only one pass at a time, and each bit frame is the inverse of its pair', () => {
     const plan = makeScanPlan(100, 4);
@@ -143,5 +153,102 @@ describe('decode', () => {
       expect(p.y).toBeGreaterThanOrEqual(0);
       expect(p.y).toBeLessThanOrEqual(1);
     }
+  });
+});
+
+describe('decode under real-world conditions', () => {
+  const W = 480;
+  const H = 240;
+  const truth = sampleHousePositions([120, 90], W, H);
+  const plan = makeScanPlan(210, 4);
+  const misplaced = (leds: DecodedLed[], pos = truth) => leds.filter((l) => Math.hypot(l.x - pos[l.index].x, l.y - pos[l.index].y) > 1.5);
+
+  it('finds dim far lights next to bright close ones', () => {
+    // Every sixth light is bright; the rest are a tenth as bright, barely above the noise of a bright one.
+    const brightness = truth.map((_, i) => (i % 6 === 0 ? 1 : 0.1));
+    const { leds } = decodeAll({ width: W, height: H, positions: truth, brightness, noise: 3 }, plan);
+    expect(leds.length).toBeGreaterThanOrEqual(200);
+    expect(misplaced(leds)).toEqual([]);
+  });
+
+  it('keeps blooming neighbours apart', () => {
+    const dense = sampleHousePositions([240, 180], W, H);
+    const densePlan = makeScanPlan(420, 4);
+    const { leds } = decodeAll({ width: W, height: H, positions: dense, sigma: 2.2 }, densePlan);
+    expect(leds.length).toBeGreaterThanOrEqual(400);
+    expect(misplaced(leds, dense)).toEqual([]);
+  });
+
+  it('ignores a bright window whose brightness changes with exposure', () => {
+    const glare = [{ x: 200, y: 150, width: 60, height: 40, level: 150 }];
+    const { leds } = decodeAll({ width: W, height: H, positions: truth, glare, gainJitter: 0.35, noise: 6 }, plan);
+    expect(leds.length).toBeGreaterThanOrEqual(195);
+    expect(misplaced(leds)).toEqual([]);
+  });
+
+  it('does not place lights in an area that flickers (a lit garage on a phone camera)', () => {
+    const flicker = [{ x: 150, y: 100, width: 180, height: 130, level: 120, amplitude: 40 }];
+    const { leds } = decodeAll({ width: W, height: H, positions: truth, flicker }, plan);
+    expect(leds.length).toBeGreaterThanOrEqual(150); // the lights inside the flickering area are lost
+    expect(misplaced(leds)).toEqual([]);
+  });
+
+  it('drops lights rather than misplacing them when frames still show the previous pattern', () => {
+    const scene: SynthScene = { width: W, height: H, positions: truth };
+    // A slow camera: every capture is half the previous pattern.
+    const lagged = capture(scene, plan).map((pf) => {
+      const seq = [pf.off, pf.on, ...pf.bits.flatMap((b) => [b.pos, b.neg])];
+      const out = seq.map((im, i) => (i === 0 ? im : blend(im, seq[i - 1], 0.5)));
+      return { pass: pf.pass, off: out[0], on: out[1], bits: pf.bits.map((_, b) => ({ pos: out[2 + 2 * b], neg: out[3 + 2 * b] })) };
+    });
+    const { leds } = decodeAll(scene, plan, lagged);
+    expect(misplaced(leds).length).toBeLessThanOrEqual(1);
+  });
+});
+
+function blend(a: GrayImage, b: GrayImage, t: number): GrayImage {
+  const data = new Float32Array(a.data.length);
+  for (let i = 0; i < data.length; i++) data[i] = a.data[i] * (1 - t) + b.data[i] * t;
+  return { width: a.width, height: a.height, data };
+}
+
+describe('camera timing', () => {
+  const dark: GrayImage = { width: 4, height: 1, data: new Float32Array([10, 10, 10, 10]) };
+  it('scores how much brighter a frame is', () => {
+    const lit: GrayImage = { width: 4, height: 1, data: new Float32Array([10, 100, 30, 10]) };
+    expect(brightening(lit, dark, 16)).toBe(74 + 4);
+  });
+
+  // Scores every 66 ms (15 fps) with the change arriving at `latency` and taking two frames.
+  const samples = (latency: number, from: number, to: number, noise = 0) => {
+    const out = [{ t: 0, score: from }];
+    for (let t = 66; t < 2000; t += 66) {
+      const p = Math.max(0, Math.min(1, (t - latency) / 132));
+      out.push({ t, score: from + (to - from) * p + (t % 132 ? noise : -noise) });
+    }
+    return out;
+  };
+
+  it('finds when a rising or falling change has settled', () => {
+    const up = settleTime(samples(450, 0, 50_000, 800), true)!;
+    expect(up).toBeGreaterThanOrEqual(450);
+    expect(up).toBeLessThanOrEqual(450 + 132 + 66);
+    const down = settleTime(samples(700, 50_000, 0, 800), false)!;
+    expect(down).toBeGreaterThanOrEqual(700);
+    expect(down).toBeLessThanOrEqual(700 + 132 + 66);
+  });
+
+  it('is not thrown by frame-to-frame brightness jitter once lit', () => {
+    const jittery = samples(300, 0, 100_000).map((x, i) => (x.t > 450 ? { ...x, score: x.score * (i % 2 ? 0.7 : 1.3) } : x));
+    expect(settleTime(jittery, true)!).toBeLessThanOrEqual(450);
+  });
+
+  it('handles a change that is already there on the first frame', () => {
+    expect(settleTime(samples(-500, 0, 50_000), true)).toBe(66);
+  });
+
+  it('returns null when the camera cannot see the lights change', () => {
+    expect(settleTime(samples(400, 1000, 1200, 300), true)).toBeNull();
+    expect(settleTime(samples(400, 0, 0, 100), false)).toBeNull();
   });
 });

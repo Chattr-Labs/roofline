@@ -204,7 +204,7 @@ describe('camera scan, end to end through DDP and the mock camera', () => {
     const W = 1000;
     const H = 500;
     const info = await t.api('POST', '/api/scan/start', { passes: 4 });
-    expect(info.frames).toBe(80);
+    expect(info.frames).toBe(96);
     const plan = makeScanPlan(info.ledCount, info.passes);
     const grab = async (k: number): Promise<GrayImage> => {
       await t.api('POST', '/api/scan/frame', { frame: k });
