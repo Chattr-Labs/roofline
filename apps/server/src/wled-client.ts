@@ -30,6 +30,7 @@ export class WledClient extends EventEmitter<WledClientEvents> {
   private reconnectTimer: NodeJS.Timeout | null = null;
   private udp: Socket | null = null;
   private ddpSeq = 1;
+  private reads: Promise<unknown> = Promise.resolve();
   online = false;
   lastError: string | null = null;
 
@@ -66,8 +67,27 @@ export class WledClient extends EventEmitter<WledClientEvents> {
     }
   }
 
-  async getJson<T>(path: string): Promise<T> {
-    return (await this.request(path)).json() as Promise<T>;
+  /**
+   * Reads go one at a time: given parallel requests, the controller cuts long responses short
+   * (seen on v16.0.1: /json/fxdata ending at 5501 bytes). A body that still does not parse is
+   * fetched again.
+   */
+  getJson<T>(path: string): Promise<T> {
+    const run = this.reads.then(() => this.readJson<T>(path));
+    this.reads = run.catch(() => {});
+    return run;
+  }
+
+  private async readJson<T>(path: string, attempts = 3): Promise<T> {
+    for (let i = 1; ; i++) {
+      const text = await (await this.request(path)).text();
+      try {
+        return JSON.parse(text) as T;
+      } catch (e) {
+        if (i >= attempts) throw new Error(`WLED ${path} sent unreadable JSON (${text.length} bytes): ${(e as Error).message}`);
+        this.log.debug(`WLED ${path} sent unreadable JSON (${text.length} bytes), retrying`);
+      }
+    }
   }
 
   getInfo() {
