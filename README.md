@@ -1,9 +1,8 @@
 # Roofline
 
 A self-hosted companion app for [WLED](https://kno.wled.ge/), made for permanent holiday lights.
-WLED stays on the controller, unmodified. Roofline owns the looks, palettes, playlists, schedule
-and pixel map, and pushes the complete state for every roofline to WLED on every change, so
-nothing carries over from the last look.
+WLED stays on the controller, unmodified. Roofline handles the looks, palettes, playlists, schedule
+and pixel map.
 
 Roofline is not an official WLED product.
 
@@ -17,22 +16,20 @@ Roofline is not an official WLED product.
 
 ## What it does
 
-- **Tonight**: see the lights on a picture of your house, pick a look for both rooflines or just
+- **Tonight**: see the lights overlaid on a picture of your house, pick a look for both rooflines or just
   one, brightness, on/off, back to the schedule.
 - **Looks** say exactly what each roofline does (effect, every slider, palette, colors), with
   "Same as upper". Named palettes; WLED's built-in palettes stay hidden unless you ask.
 - **Effects** browser with previews that never touch the lights, plus "Try on the real lights"
   for 20 seconds. Previews run WLED's own effect code compiled to WebAssembly, pinned to the
-  controller's firmware release. Star your favorite effects and they come first everywhere you
-  pick one.
-- **Public effect gallery** (`apps/web/gallery.html`): every WLED effect in your colors, as a
-  static page anyone can open, deployed to GitHub Pages at
-  <https://chattr-labs.github.io/roofline/> once `main` builds.
-- **Playlists**: ordered looks with durations, fade, shuffle, repeat or hold. Run by the server.
+  controller's firmware release. Star your favorite effects to make them easier to find.
+- **Public effect gallery** at <https://chattr-labs.github.io/roofline/>. I was tired of standing
+  in front of my house to figure out what each effect did.
+- **Playlists**: ordered with durations, fade, shuffle, repeat or hold. Run by the server.
 - **Schedule**: date rules by priority (e.g. day after Thanksgiving to Jan 1), Home Assistant
   triggers ("game day"), a fallback look, on at sunset, off at a set time (later on weekends).
   Picking a look by hand holds until the lights next turn off.
-- **Camera scan**: a phone on a tripod maps every pixel's position from the street. The lights
+- **Camera scan**: a phone on a tripod maps every pixel's position for the preview. The lights
   blink Gray-code patterns over DDP and the browser decodes them. Unseen pixels are filled in.
 - **Home Assistant** over MQTT discovery: house light, one light per roofline, a look list,
   "follow schedule", current look, and a switch per schedule trigger.
