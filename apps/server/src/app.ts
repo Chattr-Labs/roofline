@@ -29,6 +29,8 @@ export interface AppConfig {
   webDist?: string;
   applyOnStart?: boolean;
   logger?: Logger;
+  /** Clock for the schedule; tests set it. */
+  now?: () => Date;
 }
 
 export function configFromEnv(env = process.env): AppConfig {
@@ -63,7 +65,7 @@ export async function buildApp(cfg: AppConfig) {
 
   const db = openDb(join(cfg.dataDir, 'roofline.db'));
   const client = new WledClient({ host, ddpPort, log });
-  const engine = new Engine({ db, client, log, mock: !!mock, applyOnStart: cfg.applyOnStart });
+  const engine = new Engine({ db, client, log, mock: !!mock, applyOnStart: cfg.applyOnStart, now: cfg.now });
 
   const app = Fastify({ logger: false, bodyLimit: 4 * 1024 * 1024, forceCloseConnections: true });
   registerRoutes(app, { engine, dataDir: cfg.dataDir, mockUrl: mock ? `http://${host}` : null, allowedHosts: cfg.allowedHosts });

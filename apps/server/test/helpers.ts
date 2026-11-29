@@ -4,6 +4,14 @@ import { join } from 'node:path';
 import { buildApp } from '../src/app.ts';
 import { createLogger, silentLogger } from '../src/log.ts';
 
+/** A clock that runs at real speed from today's local noon, when the sample schedule has the lights off. */
+function middayClock() {
+  const noon = new Date();
+  noon.setHours(12, 0, 0, 0);
+  const offset = noon.getTime() - Date.now();
+  return () => new Date(Date.now() + offset);
+}
+
 export async function startTestApp(opts: { seed?: boolean; mqttUrl?: string; debug?: boolean } = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'roofline-test-'));
   const built = await buildApp({
@@ -15,6 +23,7 @@ export async function startTestApp(opts: { seed?: boolean; mqttUrl?: string; deb
     mqttUrl: opts.mqttUrl,
     logger: opts.debug ? createLogger('debug') : silentLogger,
     webDist: join(dataDir, 'no-web'),
+    now: middayClock(),
   });
   await built.start();
   const addr = built.app.server.address() as { port: number };
