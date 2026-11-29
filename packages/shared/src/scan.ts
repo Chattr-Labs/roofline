@@ -398,7 +398,15 @@ export function assembleMap(
 
 type Pos = { x: number; y: number };
 
-/** Points far from both their strip neighbours (relative to the strip's usual spacing). Only `only` are judged, if given. */
+/** Longest run of lights, all close to each other but far from the rest of their strip, that counts as stray. */
+const MAX_STRAY_RUN = 3;
+
+/**
+ * Stray points: up to MAX_STRAY_RUN lights in a row (by index) that sit far from the strip on both
+ * sides, relative to the strip's usual spacing. One misread is far from both its neighbours; two
+ * misreads next to each other are close to each other, so a run of them is judged as a whole.
+ * Only `only` are judged, if given.
+ */
 function stripOutliers(found: Map<number, Pos>, strips: StripRange[], factor: number, only?: Set<number>): number[] {
   const outliers: number[] = [];
   for (const s of strips) {
@@ -411,15 +419,15 @@ function stripOutliers(found: Map<number, Pos>, strips: StripRange[], factor: nu
       steps.push(Math.hypot(a.x - b.x, a.y - b.y) / (idx[k] - idx[k - 1]));
     }
     const median = [...steps].sort((a, b) => a - b)[Math.floor(steps.length / 2)] || 1e-3;
-    for (let k = 0; k < idx.length; k++) {
-      if (only && !only.has(idx[k])) continue;
-      const p = found.get(idx[k])!;
-      const near = (j: number) => {
-        if (j < 0 || j >= idx.length) return Infinity;
-        const q = found.get(idx[j])!;
-        return Math.hypot(p.x - q.x, p.y - q.y) / (Math.abs(idx[j] - idx[k]) * median);
-      };
-      if (Math.min(near(k - 1), near(k + 1)) > factor) outliers.push(idx[k]);
+    // Lights k-1 and k are linked if they are about as far apart as their index gap says.
+    const linked = steps.map((step) => step / median <= factor);
+    // Split the strip into linked runs; a short run linked to nothing on either side is stray.
+    let first = 0;
+    for (let k = 1; k <= idx.length; k++) {
+      if (k < idx.length && linked[k - 1]) continue;
+      const run = idx.slice(first, k);
+      if (run.length <= MAX_STRAY_RUN && run.length < idx.length / 2) outliers.push(...run.filter((i) => !only || only.has(i)));
+      first = k;
     }
   }
   return outliers;
@@ -491,9 +499,8 @@ export const MIN_COMMON_LIGHTS = 8;
  * are; lights the map only estimated, but which the new scan saw, are placed on the map's photo.
  *
  * No image matching is needed: a light seen in both scans is the same light, so those lights pair
- * the two views up. Each newly seen light is carried over through a transform fitted to the
- * shared lights nearest it, which follows the change of viewpoint locally (a porch roof sits at a
- * different depth than a gable). Throws if too few lights were seen from both spots.
+ * the two views up. Each newly seen light is carried over from the shared lights on either side
+ * of it along its strip (see carryOver). Throws if too few lights were seen from both spots.
  */
 export function mergeScan(base: MapPoint[], leds: DecodedLed[], width: number, height: number, strips: StripRange[], outlierFactor = 6): MergeResult {
   const known = new Map<number, Pos>();
@@ -504,7 +511,7 @@ export function mergeScan(base: MapPoint[], leds: DecodedLed[], width: number, h
   const freshOutliers = stripOutliers(fresh, strips, outlierFactor);
   for (const o of freshOutliers) fresh.delete(o);
 
-  const pairs = [...fresh].filter(([i]) => known.has(i)).map(([i, from]) => ({ from, to: known.get(i)! }));
+  const pairs: Pair[] = [...fresh].filter(([i]) => known.has(i)).map(([i, from]) => ({ index: i, from, to: known.get(i)! }));
   if (pairs.length < MIN_COMMON_LIGHTS) {
     throw new Error(`Only ${pairs.length} lights were seen from both spots, too few to line the scans up. Keep more of the lights from the first scan in view.`);
   }
@@ -512,7 +519,15 @@ export function mergeScan(base: MapPoint[], leds: DecodedLed[], width: number, h
   const added = new Set<number>();
   for (const [i, p] of fresh) {
     if (known.has(i)) continue;
-    const q = carryOver(p, pairs);
+    const strip = strips.find((s) => i >= s.start && i < s.start + s.count);
+    if (!strip) continue;
+    const onStrip = (j: number) => j >= strip.start && j < strip.start + strip.count;
+    const q = carryOver(
+      i,
+      p,
+      pairs.filter((pr) => onStrip(pr.index)),
+      [...known.keys()].filter(onStrip),
+    );
     if (q) {
       found.set(i, q);
       added.add(i);
@@ -536,47 +551,69 @@ export function mergeScan(base: MapPoint[], leds: DecodedLed[], width: number, h
   };
 }
 
+/** A light seen from both spots: where it is in the new view, and on the map. */
+type Pair = { index: number; from: Pos; to: Pos };
+
+/** Shared lights fitted at the end of a strip, where there is a shared light on one side only. */
+const END_FIT_LIGHTS = 4;
+
 /**
- * Position of `p` (new view) on the map, from the shared lights nearest it. The fit is an affine,
- * pulled toward the best scale-and-turn in any direction the neighbours do not spread out in: a
- * run of lights along one roofline cannot fix an affine sideways, but lights around a corner can,
- * and there perspective needs it.
+ * Position of light `i` (at `p` in the new view) on the map, from the shared lights on its own
+ * strip (`pairs`). Between the nearest shared light on each side, the run's shape in the new view
+ * is moved, turned and scaled so those two land where the map has them.
+ *
+ * Shared lights are picked along the strip, not by distance in the picture. The lights a first
+ * scan misses are mostly on edges that run toward the camera (a porch roof's sides), and in the
+ * picture those sit among lights at other depths: a fit to the nearest lights in the picture
+ * mixes depths and scatters the run. Along the strip, the two ends of the run are where it
+ * really starts and ends, so a straight run lands as a straight line between them, as squeezed
+ * as the first photo shows it, and a bend keeps its shape.
+ *
+ * The two ends must be the lights the map has on either side (`known`, the strip's lights placed
+ * on the map), seen from the new spot too. If the new scan missed one of those, the light stays
+ * estimated between them: pinning to shared lights further out would skip over lights the map
+ * already places. Past the map's last light on a strip, the run is fitted to the few shared
+ * lights nearest the end.
  */
-function carryOver(p: Pos, pairs: Array<{ from: Pos; to: Pos }>, k = 16): Pos | null {
-  const near = pairs
-    .map((pr) => ({ ...pr, d: Math.hypot(pr.from.x - p.x, pr.from.y - p.y) }))
-    .sort((a, b) => a.d - b.d)
-    .slice(0, k);
-  if (near.length < 2) return null;
+function carryOver(i: number, p: Pos, pairs: Pair[], known: number[]): Pos | null {
+  let lo = -1;
+  let hi = -1;
+  for (const j of known) {
+    if (j < i && j > lo) lo = j;
+    if (j > i && (hi < 0 || j < hi)) hi = j;
+  }
+  const pinLo = pairs.find((pr) => pr.index === lo);
+  const pinHi = pairs.find((pr) => pr.index === hi);
+  if (lo >= 0 && hi >= 0) return pinLo && pinHi ? clampPos(similarity([pinLo, pinHi])(p)) : null;
+  if (!pinLo && !pinHi) return null;
+  const side = pairs
+    .filter((pr) => (pinLo ? pr.index < i : pr.index > i))
+    .sort((a, b) => Math.abs(a.index - i) - Math.abs(b.index - i))
+    .slice(0, END_FIT_LIGHTS);
+  return side.length >= 2 ? clampPos(similarity(side)(p)) : null;
+}
+
+/** The move, turn and uniform scale that best takes each pair's `from` to its `to` (least squares). */
+function similarity(pairs: Pair[]): (p: Pos) => Pos {
   let fx = 0, fy = 0, tx = 0, ty = 0;
-  for (const n of near) {
+  for (const n of pairs) {
     fx += n.from.x; fy += n.from.y; tx += n.to.x; ty += n.to.y;
   }
-  fx /= near.length; fy /= near.length; tx /= near.length; ty /= near.length;
-  let sxx = 0, sxy = 0, syy = 0;
-  let xx = 0, xy = 0, yx = 0, yy = 0; // sums of (from offset) * (to offset), output x then y
-  let num1 = 0, num2 = 0;
-  for (const n of near) {
+  fx /= pairs.length; fy /= pairs.length; tx /= pairs.length; ty /= pairs.length;
+  let tr = 0, num1 = 0, num2 = 0;
+  for (const n of pairs) {
     const ax = n.from.x - fx, ay = n.from.y - fy, bx = n.to.x - tx, by = n.to.y - ty;
-    sxx += ax * ax; sxy += ax * ay; syy += ay * ay;
-    xx += ax * bx; xy += ay * bx; yx += ax * by; yy += ay * by;
+    tr += ax * ax + ay * ay;
     num1 += ax * bx + ay * by;
     num2 += ax * by - ay * bx;
   }
-  const tr = sxx + syy;
-  if (tr <= 0) return { x: tx + (p.x - fx), y: ty + (p.y - fy) };
-  // Scale-and-turn [[a, -b], [b, a]], then the affine with that as a prior: (X + λS)(C + λI)^-1.
-  const a = num1 / tr;
-  const b = num2 / tr;
-  const lambda = 0.005 * tr;
-  const det = (sxx + lambda) * (syy + lambda) - sxy * sxy;
-  const row = (r0: number, r1: number) => [(r0 * (syy + lambda) - r1 * sxy) / det, (r1 * (sxx + lambda) - r0 * sxy) / det];
-  const [m00, m01] = row(xx + lambda * a, xy - lambda * b);
-  const [m10, m11] = row(yx + lambda * b, yy + lambda * a);
-  const px = p.x - fx;
-  const py = p.y - fy;
-  return { x: tx + m00 * px + m01 * py, y: ty + m10 * px + m11 * py };
+  // [[a, -b], [b, a]]; lights seen at one spot in the new view just move.
+  const a = tr > 0 ? num1 / tr : 1;
+  const b = tr > 0 ? num2 / tr : 0;
+  return (p) => ({ x: tx + a * (p.x - fx) - b * (p.y - fy), y: ty + b * (p.x - fx) + a * (p.y - fy) });
 }
+
+const clampPos = (p: Pos): Pos => ({ x: clamp01(p.x), y: clamp01(p.y) });
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
