@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { isIP } from 'node:net';
 import { hostname } from 'node:os';
@@ -459,9 +459,13 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
 
   // ---------- scan ----------
 
+  // The latest scan's camera frames, kept for troubleshooting the decoder against real captures.
+  const scanDebugDir = join(dataDir, 'scan-debug');
   app.post('/api/scan/start', async (req) => {
     const passes = num((req.body as { passes?: number })?.passes ?? 4, 'passes', 1, 8);
     const plan = engine.startScan(passes);
+    rmSync(scanDebugDir, { recursive: true, force: true });
+    mkdirSync(scanDebugDir, { recursive: true });
     return { ledCount: plan.ledCount, passes: plan.passes, bits: plan.bits, totalBits: plan.totalBits, frames: plan.frames.length };
   });
   app.post('/api/scan/frame', async (req) => {
@@ -472,6 +476,33 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
   });
   app.post('/api/scan/stop', async () => {
     engine.stopScan(true);
+    return { ok: true };
+  });
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: 16 * 1024 * 1024 }, (_req, body, done) => done(null, body));
+  /** One captured frame: 8-bit luma of a crop (x, y, w, h in frame pixels, every `step`th pixel), maybe gzipped. */
+  app.post('/api/scan/debug/frame', async (req) => {
+    const q = req.query as Record<string, string | undefined>;
+    const buf = req.body as Buffer;
+    if (!Buffer.isBuffer(buf) || buf.length === 0) throw new HttpError(400, 'Send the frame as the request body');
+    const k = Math.round(num(q.k, 'k', -1, 9999));
+    const crop = {
+      k,
+      x: Math.round(num(q.x, 'x', 0)),
+      y: Math.round(num(q.y, 'y', 0)),
+      w: Math.round(num(q.w, 'w', 1)),
+      h: Math.round(num(q.h, 'h', 1)),
+      step: Math.round(num(q.step ?? 1, 'step', 1, 16)),
+      gz: q.gz === '1',
+    };
+    const file = `frame-${k}.gray${crop.gz ? '.gz' : ''}`;
+    mkdirSync(scanDebugDir, { recursive: true });
+    writeFileSync(join(scanDebugDir, file), buf);
+    appendFileSync(join(scanDebugDir, 'frames.jsonl'), JSON.stringify({ ...crop, file }) + '\n');
+    return { ok: true };
+  });
+  app.post('/api/scan/debug/meta', async (req) => {
+    mkdirSync(scanDebugDir, { recursive: true });
+    writeFileSync(join(scanDebugDir, 'meta.json'), JSON.stringify(req.body ?? {}, null, 2));
     return { ok: true };
   });
 
