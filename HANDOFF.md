@@ -225,7 +225,7 @@ The owner wants this in v1. The rooflines have many peaks and valleys, so manual
 **Review screen**
 
 - Drag any point to correct it. Drag across a run to create a named section.
-- "Rescan from another spot" for hidden runs is a stretch goal; it needs alignment between two camera positions. In v1, estimated points plus manual nudging is enough.
+- "Rescan from another spot" (built): a second scan from where the hidden lights show adds them to the map. The photo and every light already seen stay as they are. No image matching: lights decoded in both scans are the same lights, so they pair the views up (at least 8 needed). Each newly seen light is carried over through a fit to the 16 shared lights nearest it in the new view, an affine pulled toward a scale-and-turn in any direction those neighbours do not spread in (a run along one roofline cannot fix an affine sideways; lights around a corner can, and perspective needs it there). That follows the viewpoint change locally, so a porch roof at a different depth than a gable still lands right. Carried-over lights far from their strip neighbours are dropped; `mergeScan` in `packages/shared/src/scan.ts`.
 
 ## 9. Schedule and playlists
 
