@@ -460,12 +460,23 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
   // ---------- scan ----------
 
   // The latest scan's camera frames, kept for troubleshooting the decoder against real captures.
+  // Bounded so nothing on the network can fill the disk through it: frames of the scan started
+  // in the last 15 minutes only, at most 64 MB in all.
   const scanDebugDir = join(dataDir, 'scan-debug');
+  const SCAN_DEBUG_MAX_BYTES = 64 * 1024 * 1024;
+  let scanDebug: { frames: number; startedAt: number; bytes: number } | null = null;
+  const takeScanDebug = (bytes: number) => {
+    if (!scanDebug || Date.now() - scanDebug.startedAt > 15 * 60_000) throw new HttpError(409, 'No recent scan');
+    if (scanDebug.bytes + bytes > SCAN_DEBUG_MAX_BYTES) throw new HttpError(413, 'Scan frames are over the size limit');
+    scanDebug.bytes += bytes;
+    return scanDebug;
+  };
   app.post('/api/scan/start', async (req) => {
     const passes = num((req.body as { passes?: number })?.passes ?? 4, 'passes', 1, 8);
     const plan = engine.startScan(passes);
     rmSync(scanDebugDir, { recursive: true, force: true });
     mkdirSync(scanDebugDir, { recursive: true });
+    scanDebug = { frames: plan.frames.length, startedAt: Date.now(), bytes: 0 };
     return { ledCount: plan.ledCount, passes: plan.passes, bits: plan.bits, totalBits: plan.totalBits, frames: plan.frames.length };
   });
   app.post('/api/scan/frame', async (req) => {
@@ -484,7 +495,9 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
     const q = req.query as Record<string, string | undefined>;
     const buf = req.body as Buffer;
     if (!Buffer.isBuffer(buf) || buf.length === 0) throw new HttpError(400, 'Send the frame as the request body');
-    const k = Math.round(num(q.k, 'k', -1, 9999));
+    const debug = takeScanDebug(buf.length);
+    const k = Number(q.k);
+    if (!Number.isInteger(k) || k < -1 || k >= debug.frames) throw new HttpError(400, 'k is not a frame of this scan');
     const crop = {
       k,
       x: Math.round(num(q.x, 'x', 0)),
@@ -501,8 +514,10 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
     return { ok: true };
   });
   app.post('/api/scan/debug/meta', async (req) => {
+    const json = JSON.stringify(req.body ?? {}, null, 2);
+    takeScanDebug(json.length);
     mkdirSync(scanDebugDir, { recursive: true });
-    writeFileSync(join(scanDebugDir, 'meta.json'), JSON.stringify(req.body ?? {}, null, 2));
+    writeFileSync(join(scanDebugDir, 'meta.json'), json);
     return { ok: true };
   });
 

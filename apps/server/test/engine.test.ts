@@ -408,3 +408,25 @@ describe('web review regressions (server side)', () => {
     await expect(t.api('DELETE', `/api/palettes/${p.palette.id}`)).rejects.toMatchObject({ status: 409 });
   });
 });
+
+describe('scan troubleshooting frames', () => {
+  const post = (path: string, body: Uint8Array) =>
+    fetch(`${t.base}${path}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body });
+
+  it('keeps frames of a recent scan only, within its frame numbers', async () => {
+    expect((await post('/api/scan/debug/frame?k=0&x=0&y=0&w=2&h=2', new Uint8Array(4))).status).toBe(409);
+    await t.api('POST', '/api/scan/start', { passes: 4 });
+    expect((await post('/api/scan/debug/frame?k=0&x=0&y=0&w=2&h=2', new Uint8Array(4))).status).toBe(200);
+    expect((await post('/api/scan/debug/frame?k=96&x=0&y=0&w=2&h=2', new Uint8Array(4))).status).toBe(400);
+    await t.api('POST', '/api/scan/stop');
+  });
+
+  it('stops taking frames past the size limit', async () => {
+    await t.api('POST', '/api/scan/start', { passes: 4 });
+    const big = new Uint8Array(15 * 1024 * 1024);
+    const codes = [];
+    for (let k = 0; k < 5; k++) codes.push((await post(`/api/scan/debug/frame?k=${k}&x=0&y=0&w=1&h=1`, big)).status);
+    expect(codes).toEqual([200, 200, 200, 200, 413]);
+    await t.api('POST', '/api/scan/stop');
+  });
+});
