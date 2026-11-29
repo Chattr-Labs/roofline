@@ -26,7 +26,8 @@ Roofline is not an official WLED product.
   controller's firmware release. Star your favorite effects and they come first everywhere you
   pick one.
 - **Public effect gallery** (`apps/web/gallery.html`): every WLED effect in your colors, as a
-  static page anyone can open. Deployed to GitHub Pages.
+  static page anyone can open, deployed to GitHub Pages at
+  <https://chattr-labs.github.io/roofline/> once `main` builds.
 - **Playlists**: ordered looks with durations, fade, shuffle, repeat or hold. Run by the server.
 - **Schedule**: date rules by priority (e.g. day after Thanksgiving to Jan 1), Home Assistant
   triggers ("game day"), a fallback look, on at sunset, off at a set time (later on weekends).
