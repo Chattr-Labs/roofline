@@ -421,6 +421,12 @@ function SegmentEditor({
             );
           })}
           <Slider255 label="Brightness" value={seg.bri} onChange={(n) => onChange({ bri: Math.max(1, n) })} />
+          <div className="grid3">
+            <WholeNumber label="Lights per pixel" min={1} max={255} value={seg.grp} onChange={(grp) => onChange({ grp })} />
+            <WholeNumber label="Dark gap" min={0} max={255} value={seg.spc} onChange={(spc) => onChange({ spc })} />
+            <WholeNumber label="Shift" min={0} max={9999} value={seg.of} onChange={(of) => onChange({ of })} />
+          </div>
+          <p className="hint">{patternHint(seg)}</p>
           <div className="row" style={{ gap: 10 }}>
             <span className="swatch" style={{ width: '100%', height: 10, background: segmentSwatch(seg, ctx) }} />
           </div>
@@ -431,6 +437,38 @@ function SegmentEditor({
 }
 
 /** Hex text field you can type into: commits when the text is a full colour. */
+/** Plain-language summary of grouping, spacing and offset. */
+function patternHint(seg: SegmentLook): string {
+  const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+  const shift = seg.of > 0 ? ` Shifted along by ${n(seg.of, 'light', 'lights')}.` : '';
+  if (seg.spc === 0 && seg.grp === 1) return `Every light shows the effect.${shift}`;
+  if (seg.spc === 0) return `The effect moves in blocks of ${seg.grp} lights.${shift}`;
+  return `${seg.grp} lit, then ${seg.spc} dark, repeating.${shift}`;
+}
+
+function WholeNumber({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (n: number) => void }) {
+  return (
+    <Field label={label}>
+      {(id) => (
+        <input
+          id={id}
+          className="input"
+          type="number"
+          inputMode="numeric"
+          min={min}
+          max={max}
+          step={1}
+          value={value}
+          onChange={(e) => {
+            const n = Math.round(Number(e.target.value));
+            if (e.target.value !== '' && Number.isFinite(n)) onChange(Math.max(min, Math.min(max, n)));
+          }}
+        />
+      )}
+    </Field>
+  );
+}
+
 function HexInput({ value, onChange }: { value: RGB; onChange: (c: RGB) => void }) {
   const [text, setText] = useState(`#${toHex(value)}`);
   useEffect(() => setText(`#${toHex(value)}`), [value]);

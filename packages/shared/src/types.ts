@@ -84,6 +84,12 @@ export interface SegmentLook {
   bri: number;
   rev: boolean;
   mi: boolean;
+  /** Neighbouring lights that act as one pixel (WLED `grp`), 1..255. */
+  grp: number;
+  /** Lights left dark after each group (WLED `spc`), 0..255. */
+  spc: number;
+  /** Lights the pattern is shifted along the roofline (WLED `of`); wraps around the end. */
+  of: number;
 }
 
 export interface Look {

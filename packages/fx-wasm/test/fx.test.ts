@@ -42,6 +42,18 @@ describe.skipIf(!built)('WLED effects in WebAssembly', () => {
     expect([...f.slice(30, 33)]).toEqual([0, 0, 255]);
   });
 
+  it('groups, spaces and shifts lights exactly like the simulator', async () => {
+    const fx = await createFxEngine(9);
+    const rooflines: Roofline[] = [{ id: 'a', name: 'A', start: 0, count: 9, order: 0 }];
+    const red = defaultSegmentLook({ colors: [[255, 0, 0], [0, 0, 0], [0, 0, 0]], grp: 2, spc: 1, of: 1 });
+    const { state } = compileState({ rooflines, segments: { a: red }, palettes: [], power: true, brightness: 255, transition: 0, maxSegments: 4, wledVersion: '16.0.1' });
+    fx.setState(state);
+    let f = fx.tick(1000);
+    for (let t = 1000; t < 1300; t += 25) f = fx.tick(t);
+    const pattern = Array.from({ length: 9 }, (_, i) => (f[i * 3] > 0 ? 1 : 0)).join('');
+    expect(pattern).toBe('011011011');
+  });
+
   it('animates: Chase moves between frames', async () => {
     const fx = await createFxEngine(60);
     const seg = { id: 0, start: 0, stop: 60, fx: 28, sx: 128, ix: 128, c1: 128, c2: 128, c3: 16, o1: false, o2: false, o3: false, pal: 5, col: [[255, 0, 0], [0, 0, 255], [0, 255, 0]], on: true, bri: 255, rev: false, mi: false } as const;

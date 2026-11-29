@@ -85,6 +85,9 @@ function cleanSegment(raw: unknown): SegmentLook {
     bri: byte(s.bri, 255),
     rev: !!s.rev,
     mi: !!s.mi,
+    grp: Math.max(1, byte(s.grp, 1)),
+    spc: byte(s.spc, 0),
+    of: Math.max(-65535, Math.min(65535, Math.round(Number.isFinite(Number(s.of)) ? Number(s.of) : 0))),
   };
 }
 

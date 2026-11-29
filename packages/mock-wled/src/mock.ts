@@ -162,6 +162,9 @@ export async function startMockWled(opts: MockOptions = {}): Promise<MockWled> {
           bri: master * (Number(s.bri ?? 255) / 255),
           on: true,
           rev: !!s.rev,
+          grp: Number(s.grp ?? 1),
+          spc: Number(s.spc ?? 0),
+          of: Number(s.of ?? 0),
         },
         s.stop - s.start,
         t,
@@ -200,6 +203,17 @@ export async function startMockWled(opts: MockOptions = {}): Promise<MockWled> {
     }
   }
 
+  /** WLED stores `of` wrapped into 0..len-1 (json.cpp, deserializeSegment). */
+  function normalizeOffset(raw: Record<string, unknown>, prev: Seg | null): Record<string, unknown> {
+    if (typeof raw.of !== 'number') return raw;
+    const start = typeof raw.start === 'number' ? raw.start : Number(prev?.start ?? 0);
+    const stop = typeof raw.stop === 'number' ? raw.stop : Number(prev?.stop ?? 0);
+    const len = Math.max(1, stop - start);
+    let abs = Math.abs(Math.trunc(raw.of));
+    if (abs > len - 1) abs %= len;
+    return { ...raw, of: raw.of < 0 ? len - abs : abs };
+  }
+
   function mergeState(body: Record<string, unknown>) {
     for (const [k, v] of Object.entries(body)) {
       if (k === 'seg' || k === 'v' || k === 'lv' || k === 'rmcpal') continue;
@@ -216,6 +230,7 @@ export async function startMockWled(opts: MockOptions = {}): Promise<MockWled> {
         return;
       }
       // Like WLED: setting fx does not load the effect's defaults unless fxdef is true.
+      raw = normalizeOffset(raw, idx >= 0 ? state.seg[idx] : null);
       if (idx >= 0) {
         Object.assign(state.seg[idx], raw, { id });
       } else if (typeof raw.start === 'number' && typeof raw.stop === 'number') {

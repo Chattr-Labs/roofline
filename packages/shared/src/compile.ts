@@ -2,7 +2,8 @@
 //
 // Rules (HANDOFF section 6):
 // - Every apply carries every roofline's full segment config: bounds, effect, every slider,
-//   every option, palette, all three color slots, on, bri, sel. Nothing is inherited.
+//   every option, grouping/spacing/offset, palette, all three color slots, on, bri, sel.
+//   Nothing is inherited.
 // - Every segment id Roofline does not use is sent with stop: 0 so it is removed.
 // - No preset ids, no reliance on "selected" segments.
 
@@ -35,6 +36,9 @@ export const OFF_SEGMENT: SegmentLook = Object.freeze({
   bri: 255,
   rev: false,
   mi: false,
+  grp: 1,
+  spc: 0,
+  of: 0,
 }) as SegmentLook;
 
 export function defaultSegmentLook(overrides: Partial<SegmentLook> = {}): SegmentLook {
@@ -58,6 +62,9 @@ export function defaultSegmentLook(overrides: Partial<SegmentLook> = {}): Segmen
     bri: 255,
     rev: false,
     mi: false,
+    grp: 1,
+    spc: 0,
+    of: 0,
     ...overrides,
   };
 }
@@ -110,6 +117,21 @@ export interface CompileResult {
 const clampByte = (n: number) => Math.max(0, Math.min(255, Math.round(Number.isFinite(n) ? n : 0)));
 const cleanRGB = (c: RGB | undefined): RGB => [clampByte(c?.[0] ?? 0), clampByte(c?.[1] ?? 0), clampByte(c?.[2] ?? 0)];
 
+const mod = (n: number, m: number) => ((n % m) + m) % m;
+
+/**
+ * WLED grouping for one segment of `len` LEDs: grp 1..255, spc 0..255, and the offset wrapped
+ * into 0..len-1, which is how WLED stores and reports it. `align` shifts the pattern by that
+ * many LEDs modulo one group plus its gap, so a roofline split around a section keeps lighting
+ * the same bulbs on both sides.
+ */
+export function segmentGeometry(look: Pick<SegmentLook, 'grp' | 'spc' | 'of'>, len: number, align = 0): { grp: number; spc: number; of: number } {
+  const grp = Math.max(1, clampByte(look.grp));
+  const spc = clampByte(look.spc);
+  const shift = Number.isFinite(look.of) ? Math.round(look.of) : 0;
+  return { grp, spc, of: len > 0 ? mod(shift + mod(align, grp + spc), len) : 0 };
+}
+
 /** Rooflines in the order their WLED segments are numbered: by first LED. */
 export function segmentOrder(rooflines: Roofline[]): Roofline[] {
   return [...rooflines].sort((a, b) => a.start - b.start || a.order - b.order);
@@ -123,7 +145,8 @@ export function compileState(input: CompileInput): CompileResult {
 
   // Each roofline becomes one WLED segment, or several when sections have their own look:
   // the roofline's look fills the gaps, each overriding section gets its own segment.
-  const pieces: Array<{ start: number; stop: number; look: SegmentLook; name: string; owner: string }> = [];
+  // `align` is the piece's start relative to its roofline's, for pieces showing the roofline's look.
+  const pieces: Array<{ start: number; stop: number; look: SegmentLook; name: string; owner: string; align: number }> = [];
   for (const r of ordered) {
     const base = input.segments[r.id] ?? OFF_SEGMENT;
     const end = r.start + r.count;
@@ -138,19 +161,19 @@ export function compileState(input: CompileInput): CompileResult {
         warnings.push(`${r.name}: section "${o.sec.name}" overlaps another section and was skipped`);
         continue;
       }
-      if (o.start > cursor) pieces.push({ start: cursor, stop: o.start, look: base, name: r.name, owner: r.name });
+      if (o.start > cursor) pieces.push({ start: cursor, stop: o.start, look: base, name: r.name, owner: r.name, align: r.start - cursor });
       // A roofline switched off keeps its sections off too.
       const own = base.on ? (input.sectionSegments![o.sec.id] as SegmentLook) : base;
-      pieces.push({ start: o.start, stop: o.stop, look: own, name: o.sec.name, owner: r.name });
+      pieces.push({ start: o.start, stop: o.stop, look: own, name: o.sec.name, owner: r.name, align: own === base ? r.start - o.start : 0 });
       cursor = o.stop;
     }
-    if (cursor < end || overrides.length === 0) pieces.push({ start: cursor, stop: end, look: base, name: r.name, owner: r.name });
+    if (cursor < end || overrides.length === 0) pieces.push({ start: cursor, stop: end, look: base, name: r.name, owner: r.name, align: r.start - cursor });
   }
   const limit = Math.max(input.maxSegments, ordered.length);
   if (pieces.length > limit) {
     warnings.push(`Too many sections for the controller (${pieces.length} segments, limit ${limit}); section colors are left out`);
     pieces.length = 0;
-    for (const r of ordered) pieces.push({ start: r.start, stop: r.start + r.count, look: input.segments[r.id] ?? OFF_SEGMENT, name: r.name, owner: r.name });
+    for (const r of ordered) pieces.push({ start: r.start, stop: r.start + r.count, look: input.segments[r.id] ?? OFF_SEGMENT, name: r.name, owner: r.name, align: 0 });
   }
 
   pieces.forEach((piece, id) => {
@@ -175,9 +198,7 @@ export function compileState(input: CompileInput): CompileResult {
       id,
       start: piece.start,
       stop: piece.stop,
-      grp: 1,
-      spc: 0,
-      of: 0,
+      ...segmentGeometry(look, piece.stop - piece.start, piece.align),
       on: look.on,
       frz: false,
       bri: clampByte(look.bri),
@@ -257,7 +278,7 @@ export function diffAgainstDevice(
       diffs.push(`segment ${s.id} is missing`);
       continue;
     }
-    for (const k of ['start', 'stop', 'on', 'fx', 'sx', 'ix', 'pal', 'c1', 'c2', 'c3', 'o1', 'o2', 'o3', 'bri'] as const) {
+    for (const k of ['start', 'stop', 'grp', 'spc', 'of', 'on', 'fx', 'sx', 'ix', 'pal', 'c1', 'c2', 'c3', 'o1', 'o2', 'o3', 'bri'] as const) {
       if (d[k] !== undefined && d[k] !== s[k]) diffs.push(`${s.n}: ${k} is ${String(d[k])}, expected ${String(s[k])}`);
     }
     const dc = d.col as number[][] | undefined;

@@ -16,6 +16,10 @@ export interface SimSegment {
   bri: number;
   on: boolean;
   rev?: boolean;
+  /** WLED grouping, spacing and offset; defaults 1, 0, 0. */
+  grp?: number;
+  spc?: number;
+  of?: number;
 }
 
 const hash = (n: number) => {
@@ -23,13 +27,20 @@ const hash = (n: number) => {
   return s - Math.floor(s);
 };
 
-/** Write `len` LEDs of `seg` at time `t` (seconds) into `out` starting at LED `start`. */
-export function simulateSegment(seg: SimSegment, len: number, t: number, out: Uint8Array, start = 0) {
+/** Write `physLen` LEDs of `seg` at time `t` (seconds) into `out` starting at LED `start`. */
+export function simulateSegment(seg: SimSegment, physLen: number, t: number, out: Uint8Array, start = 0) {
   const { fx, sx, ix } = seg;
+  // Like WLED: the effect runs on one virtual pixel per group, each lights `grp` LEDs followed
+  // by `spc` dark ones, and the whole pattern is rotated by `of` LEDs.
+  const grp = Math.max(1, Math.round(seg.grp ?? 1));
+  const spc = Math.max(0, Math.round(seg.spc ?? 0));
+  const step = grp + spc;
+  const of = physLen > 0 ? ((Math.round(seg.of ?? 0) % physLen) + physLen) % physLen : 0;
+  if (spc > 0) out.fill(0, start * 3, (start + physLen) * 3);
+  const len = Math.ceil(physLen / step);
   const col = [seg.colors[0] ?? [0, 0, 0], seg.colors[1] ?? [0, 0, 0], seg.colors[2] ?? [0, 0, 0]] as RGB[];
   const speed = 0.05 + (sx / 255) * 1.5;
   for (let k = 0; k < len; k++) {
-    const i = start + (seg.rev ? len - 1 - k : k);
     let c: RGB = [0, 0, 0];
     let lvl = 1;
     if (!seg.on) c = [0, 0, 0];
@@ -67,8 +78,12 @@ export function simulateSegment(seg: SimSegment, len: number, t: number, out: Ui
       c = seg.stops.length ? samplePalette(seg.stops, pos) : col[0];
     }
     const b = seg.bri * lvl;
-    out[i * 3] = Math.round(c[0] * b);
-    out[i * 3 + 1] = Math.round(c[1] * b);
-    out[i * 3 + 2] = Math.round(c[2] * b);
+    const first = (seg.rev ? len - 1 - k : k) * step;
+    for (let j = first; j < first + grp && j < physLen; j++) {
+      const i = start + ((j + of) % physLen);
+      out[i * 3] = Math.round(c[0] * b);
+      out[i * 3 + 1] = Math.round(c[1] * b);
+      out[i * 3 + 2] = Math.round(c[2] * b);
+    }
   }
 }
