@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  Aligner,
   CHECK_BITS,
+  applyWarp,
   assembleMap,
+  renderLit,
   brightening,
   codeWord,
   decodeWord,
@@ -251,4 +254,59 @@ describe('camera timing', () => {
     expect(settleTime(samples(400, 1000, 1200, 300), true)).toBeNull();
     expect(settleTime(samples(400, 0, 0, 100), false)).toBeNull();
   });
+});
+
+describe('lining frames up', () => {
+  it('leaves frames alone when there is nothing to match on', () => {
+    const rand = makeRand(5);
+    const flat: SynthScene = { width: 480, height: 240, positions: sampleHousePositions([120, 90], 480, 240), noise: 4 };
+    const aligner = new Aligner(renderLit(flat, () => false, rand), 40);
+    for (let i = 0; i < 4; i++) {
+      const w = aligner.warp(renderLit(flat, (k) => k % 4 === i, rand));
+      expect(Math.hypot(w.c, w.f)).toBeLessThan(1);
+    }
+  });
+
+  const W = 480;
+  const H = 240;
+  const truth = sampleHousePositions([120, 90], W, H);
+  const plan = makeScanPlan(210, 4);
+  // Windows, doors and walls lit by a porch light: the edges the alignment matches on.
+  const glare = [
+    { x: 60, y: 150, width: 380, height: 80, level: 25 },
+    { x: 120, y: 80, width: 260, height: 60, level: 18 },
+    { x: 90, y: 165, width: 40, height: 30, level: 60 },
+    { x: 200, y: 160, width: 30, height: 60, level: 45 },
+    { x: 330, y: 170, width: 70, height: 25, level: 70 },
+    { x: 180, y: 95, width: 35, height: 30, level: 55 },
+    { x: 300, y: 92, width: 35, height: 30, level: 50 },
+  ];
+  const scene: SynthScene = { width: W, height: H, positions: truth, glare, gainJitter: 0.15, noise: 3 };
+
+  it('decodes frames from a phone that drifts and turns between frames', () => {
+    const rand = makeRand(11);
+    const dark = renderLit(scene, () => false, rand);
+    // Each capture moved up to 25 px and turned up to 0.4 degrees.
+    const move = (im: GrayImage) => {
+      const t = ((rand() * 2 - 1) * 0.4 * Math.PI) / 180;
+      return applyWarp(im, { a: Math.cos(t), b: -Math.sin(t), c: (rand() * 2 - 1) * 25, d: Math.sin(t), e: Math.cos(t), f: (rand() * 2 - 1) * 25 });
+    };
+    const moved = capture(scene, plan).map((pf) => ({
+      pass: pf.pass,
+      off: move(pf.off),
+      on: move(pf.on),
+      bits: pf.bits.map((b) => ({ pos: move(b.pos), neg: move(b.neg) })),
+    }));
+    const aligner = new Aligner(dark, 40);
+    const line = (im: GrayImage) => applyWarp(im, aligner.warp(im));
+    const lined = moved.map((pf) => ({ pass: pf.pass, off: line(pf.off), on: line(pf.on), bits: pf.bits.map((b) => ({ pos: line(b.pos), neg: line(b.neg) })) }));
+
+    const without = decodeAll(scene, plan, moved).leds;
+    const withAlign = decodeAll(scene, plan, lined).leds;
+    expect(without.length).toBeLessThan(50);
+    expect(withAlign.length).toBeGreaterThanOrEqual(200);
+    // Lined up with the reference frame, so positions match the scene (and the photo) to within a
+    // couple of pixels; a wrong index would be a whole gap between lights away.
+    expect(withAlign.filter((l) => Math.hypot(l.x - truth[l.index].x, l.y - truth[l.index].y) > 3)).toEqual([]);
+  }, 20_000);
 });

@@ -503,8 +503,9 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
     if (!Number.isInteger(k) || k < -1 || k >= frames) throw new HttpError(400, 'k is not a frame of this scan');
     const int = (v: string | undefined, name: string, min: number) => Math.round(num(v, name, min, 10_000));
     const crop = { k, x: int(q.x, 'x', 0), y: int(q.y, 'y', 0), w: int(q.w, 'w', 1), h: int(q.h, 'h', 1), step: int(q.step ?? '1', 'step', 1), gz: q.gz === '1' };
+    const warp = (q.warp ?? '').split(',').map(Number);
     const file = `frame-${k}.gray${crop.gz ? '.gz' : ''}`;
-    const line = JSON.stringify({ ...crop, file }) + '\n';
+    const line = JSON.stringify({ ...crop, ...(warp.length === 6 && warp.every(Number.isFinite) ? { warp } : {}), file }) + '\n';
     takeScanDebug(buf.length + Buffer.byteLength(line));
     mkdirSync(scanDebugDir, { recursive: true });
     writeFileSync(join(scanDebugDir, file), buf);
