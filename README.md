@@ -80,7 +80,7 @@ Notes:
   behind your reverse proxy, or run `tailscale serve --bg 8080` and open the `https://….ts.net`
   address on your phone.
 - Give the controller a fixed IP address.
-- The root `docker-compose.yml` is the owner's homelab setup: a Portainer stack behind a shared
+- The root `docker-compose.yml` is an example homelab setup: a Portainer stack behind a shared
   Traefik router, limited to the home network. It builds without the WLED submodule checked out
   (the Dockerfile fetches the pinned commit).
 - Roofline adds its palettes to WLED's custom palette slots after any you already have, and never
