@@ -11,7 +11,7 @@ import palColors from '../../../../packages/mock-wled/fixtures/wled-16.0.1/palx-
 const WLED_VERSION = '16.0.1';
 const CARD_LEDS = 48;
 const PAGE = 30; // WLED allows 32 segments: 2 for the house, 30 cards
-const REPO_URL = 'https://github.com/Chattr-Labs/roofline';
+const REPO_URL = 'https://github.com/rschuetzler/roofline';
 
 // A sample house with two rooflines, like the one Roofline was built for.
 const LOWER = 442;
