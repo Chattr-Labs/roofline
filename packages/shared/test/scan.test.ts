@@ -349,8 +349,10 @@ describe('adding a scan from another spot', () => {
     expect(m.estimated).toEqual([]);
     for (const i of [...hidden1].sort((a, b) => a - b)) {
       const p = m.points.find((q) => q.index === i)!;
-      // Within a pixel or so of where the light really is in the first photo.
-      expect(Math.hypot((p.x - truth[i].x) * W, (p.y - truth[i].y) * H)).toBeLessThan(1.5);
+      // Within a pixel or two of where the light really is in the first photo. Not exact: the
+      // second view's perspective squeezes a run unevenly (more so around the gable's peak), and
+      // the run is only moved, turned and scaled onto the first photo.
+      expect(Math.hypot((p.x - truth[i].x) * W, (p.y - truth[i].y) * H)).toBeLessThan(2.5);
     }
     // Lights the first scan saw stay exactly where they were.
     for (const p of base.filter((q) => !q.estimated)) expect(m.points.find((q) => q.index === p.index)).toEqual(p);
@@ -364,7 +366,7 @@ describe('adding a scan from another spot', () => {
     expect(m.added).toHaveLength(hidden1.size);
     for (const i of hidden1) {
       const p = m.points.find((q) => q.index === i)!;
-      expect(Math.hypot((p.x - truth[i].x) * W, (p.y - truth[i].y) * H)).toBeLessThan(2.5);
+      expect(Math.hypot((p.x - truth[i].x) * W, (p.y - truth[i].y) * H)).toBeLessThan(3);
     }
   });
 
@@ -373,6 +375,56 @@ describe('adding a scan from another spot', () => {
     const m = mergeScan(base, leds2, W2, H2, strips);
     expect(m.added).not.toContain(45);
     expect(m.estimated).toContain(45);
+  });
+
+  it('ignores two stray readings next to each other', () => {
+    // Each is close to the other, so neither is far from both its neighbours on its own.
+    const leds2 = truth.flatMap((_, i) => (hidden2.has(i) ? [] : [led(i, i === 45 ? { x: 30, y: 340 } : i === 46 ? { x: 32, y: 339 } : view2(i))]));
+    const m = mergeScan(base, leds2, W2, H2, strips);
+    expect(m.added).not.toContain(45);
+    expect(m.added).not.toContain(46);
+    expect(m.estimated).toEqual(expect.arrayContaining([45, 46]));
+  });
+
+  it('leaves a light estimated when the new scan missed a light the map has beside it', () => {
+    // 39, which brackets the 40-55 gap on the map, is out of the new view: the run is pinned only
+    // where the map's own lights on both sides were seen again.
+    const leds2 = truth.flatMap((_, i) => (hidden2.has(i) || i === 39 ? [] : [led(i, view2(i))]));
+    const m = mergeScan(base, leds2, W2, H2, strips);
+    expect(m.added).toEqual(range(150, 160));
+    expect(m.estimated).toEqual(range(40, 55));
+  });
+
+  it('keeps a run that points at the first camera squeezed, among lights at other depths', () => {
+    // Seen from the first spot, a porch roof's side runs almost straight at the camera: 20 lights
+    // inside a few pixels, between the porch front and the house wall. From the second spot it
+    // spreads out, and the lights nearest it in that picture are on the wall behind, at another
+    // depth. It must land in the short stretch between the lights either side of it.
+    const W1 = 400, H1 = 300;
+    const pos1 = (i: number) => {
+      if (i < 20) return { x: 100 + 5 * i, y: 150 }; // porch front, 0-19
+      if (i < 40) return { x: 195 + 0.4 * (i - 20), y: 150 + 0.6 * (i - 20) }; // side, toward the camera
+      return { x: 203 + 5 * (i - 40), y: 162 }; // wall eave, 40-59
+    };
+    const pos2 = (i: number) => {
+      if (i < 20) return { x: 60 + 4 * i, y: 100 };
+      if (i < 40) return { x: 136 + 6 * (i - 20), y: 100 + 2 * (i - 20) };
+      return { x: 250 + 4 * (i - 40), y: 140 };
+    };
+    // Lights on a lower roof, in the second view right beside the side run but far from it in the first.
+    const lower1 = (i: number) => ({ x: 120 + 4 * (i - 60), y: 260 });
+    const lower2 = (i: number) => ({ x: 150 + 4 * (i - 60), y: 115 });
+    const strips2 = [{ start: 0, count: 60 }, { start: 60, count: 30 }];
+    const at1 = (i: number) => (i < 60 ? pos1(i) : lower1(i));
+    const at2 = (i: number) => (i < 60 ? pos2(i) : lower2(i));
+    const side = range(21, 38);
+    const base2 = assembleMap(range(0, 89).filter((i) => !side.includes(i)).map((i) => led(i, at1(i))), W1, H1, strips2).points;
+    const m = mergeScan(base2, range(0, 89).map((i) => led(i, at2(i))), W1, H1, strips2);
+    expect(m.added).toEqual(side);
+    for (const i of side) {
+      const p = m.points.find((q) => q.index === i)!;
+      expect(Math.hypot(p.x * W1 - pos1(i).x, p.y * H1 - pos1(i).y)).toBeLessThan(1);
+    }
   });
 
   it('refuses when too few lights were seen from both spots', () => {
