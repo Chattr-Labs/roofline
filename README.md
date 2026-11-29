@@ -71,7 +71,7 @@ docker compose up -d --build
 | `DATA_DIR` | SQLite database and photos (default `/data` in Docker). Back it up. |
 | `MQTT_URL` | e.g. `mqtt://user:pass@homeassistant.local:1883` to enable Home Assistant |
 | `TZ`, `LATITUDE`, `LONGITUDE` | First-run defaults for sunset times (editable in Setup) |
-| `ALLOWED_HOSTS` | Extra host names to answer to. By default only IPs, localhost, this machine's name and `.local`/`.lan`/`.ts.net` names |
+| `ALLOWED_HOSTS` | Comma-separated host names to answer to, replacing the default: IPs, localhost, this machine's name and `.local`/`.lan`/`.ts.net` names |
 | `APPLY_ON_START` | `0` to not push state when the server starts |
 | `LOG_LEVEL` | `debug` logs every payload sent to WLED |
 
@@ -83,6 +83,9 @@ Notes:
   behind your reverse proxy, or run `tailscale serve --bg 8080` and open the `https://….ts.net`
   address on your phone.
 - Give the controller a fixed IP address.
+- The root `docker-compose.yml` is the owner's homelab setup: a Portainer stack behind a shared
+  Traefik router, limited to the home network. It builds without the WLED submodule checked out
+  (the Dockerfile fetches the pinned commit).
 - Roofline adds its palettes to WLED's custom palette slots after any you already have, and never
   overwrites palettes it did not create. Your WLED presets are left alone, but Roofline does not
   use them: if a Home Assistant automation applies WLED presets, turn it off once Roofline owns

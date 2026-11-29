@@ -1,0 +1,51 @@
+# Roofline on the homelab Docker host, behind the shared Traefik router
+# (github.com/rschuetzler/homelab-infra). Deployed as a Portainer stack from this repository.
+# Serves https://roofline.${APPS_DOMAIN}, reachable only from the home network and Tailscale.
+#
+# Stack variables: APPS_DOMAIN, WLED_HOST (controller address, or "mock"), TZ, LATITUDE,
+# LONGITUDE; optional MQTT_URL for Home Assistant.
+#
+# For a plain self-hosted install without Traefik, use docker/compose.yaml instead.
+
+services:
+  app:
+    build: .
+    container_name: roofline_app
+    restart: unless-stopped
+    # Bridge networking is enough here: the only UDP traffic (DDP frames to the controller)
+    # is outgoing.
+    environment:
+      WLED_HOST: ${WLED_HOST:?set to the controller address, or "mock"}
+      PORT: "8080"
+      MQTT_URL: ${MQTT_URL:-}
+      TZ: ${TZ:-America/Denver}
+      LATITUDE: ${LATITUDE:?set for sunrise and sunset times}
+      LONGITUDE: ${LONGITUDE:?set for sunrise and sunset times}
+      # localhost is for the health check below.
+      ALLOWED_HOSTS: roofline.${APPS_DOMAIN:?set to the apps domain},localhost
+      LOG_LEVEL: info
+    volumes:
+      - data:/data
+    networks:
+      - proxy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/api/snapshot').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.roofline.rule: Host(`roofline.${APPS_DOMAIN}`)
+      traefik.http.routers.roofline.entrypoints: web
+      # Only devices on the home network or Tailscale; everyone else gets 403.
+      traefik.http.routers.roofline.middlewares: lan-only@docker
+      traefik.http.services.roofline.loadbalancer.server.port: "8080"
+
+volumes:
+  # SQLite database and house photos.
+  data:
+
+networks:
+  proxy:
+    external: true
