@@ -3,6 +3,7 @@ import { defaultSegmentLook, type Look, type Roofline } from '@roofline/shared';
 import { lookSummary, segmentSwatch, simulateFrame, totalLeds, type PreviewContext } from '../src/lib/preview.ts';
 import { formatHM, minutesLabel, onTimeLabel } from '../src/lib/format.ts';
 import { favoritesFirst } from '../src/components/common.tsx';
+import { viewBox } from '../src/components/House.tsx';
 
 const ctx: PreviewContext = {
   palettes: [{ id: 'p', name: 'Candy', stops: [{ pos: 0, color: [255, 0, 0] }, { pos: 255, color: [255, 255, 255] }], deviceSlot: 4, synced: true }],
@@ -65,5 +66,34 @@ describe('favoritesFirst', () => {
   it('puts favorites first in starred order, then the rest in id order', () => {
     const items = [0, 1, 2, 3, 4].map((id) => ({ id }));
     expect(favoritesFirst(items, [3, 1]).map((x) => x.id)).toEqual([3, 1, 0, 2, 4]);
+  });
+});
+
+describe('viewBox (house crop)', () => {
+  it('crops a tall phone photo to a landscape box around the lights', () => {
+    // Lights in a band across the middle of a 1080 x 1920 photo, like a scan with the phone upright.
+    const pts = [
+      { x: 0.1, y: 0.25 },
+      { x: 0.9, y: 0.3 },
+      { x: 0.5, y: 0.55 },
+    ];
+    const v = viewBox(pts, 1080, 1920);
+    const aspect = (v.w * 1080) / (v.h * 1920);
+    expect(aspect).toBeGreaterThanOrEqual(1.25 - 1e-9);
+    expect(aspect).toBeLessThanOrEqual(2.4 + 1e-9);
+    for (const p of pts) {
+      expect(p.x).toBeGreaterThanOrEqual(v.x);
+      expect(p.x).toBeLessThanOrEqual(v.x + v.w);
+      expect(p.y).toBeGreaterThanOrEqual(v.y);
+      expect(p.y).toBeLessThanOrEqual(v.y + v.h);
+    }
+    expect(v.x).toBeGreaterThanOrEqual(0);
+    expect(v.y).toBeGreaterThanOrEqual(0);
+    expect(v.x + v.w).toBeLessThanOrEqual(1 + 1e-9);
+    expect(v.y + v.h).toBeLessThanOrEqual(1 + 1e-9);
+  });
+
+  it('shows the whole picture when there are no lights to frame', () => {
+    expect(viewBox([null, null], 1080, 1920)).toEqual({ x: 0, y: 0, w: 1, h: 1 });
   });
 });
