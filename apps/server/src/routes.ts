@@ -465,11 +465,14 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
   const scanDebugDir = join(dataDir, 'scan-debug');
   const SCAN_DEBUG_MAX_BYTES = 64 * 1024 * 1024;
   let scanDebug: { frames: number; startedAt: number; bytes: number } | null = null;
-  const takeScanDebug = (bytes: number) => {
+  const recentScan = () => {
     if (!scanDebug || Date.now() - scanDebug.startedAt > 15 * 60_000) throw new HttpError(409, 'No recent scan');
-    if (scanDebug.bytes + bytes > SCAN_DEBUG_MAX_BYTES) throw new HttpError(413, 'Scan frames are over the size limit');
-    scanDebug.bytes += bytes;
     return scanDebug;
+  };
+  const takeScanDebug = (bytes: number) => {
+    const debug = recentScan();
+    if (debug.bytes + bytes > SCAN_DEBUG_MAX_BYTES) throw new HttpError(413, 'Scan frames are over the size limit');
+    debug.bytes += bytes;
   };
   app.post('/api/scan/start', async (req) => {
     const passes = num((req.body as { passes?: number })?.passes ?? 4, 'passes', 1, 8);
@@ -495,27 +498,22 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
     const q = req.query as Record<string, string | undefined>;
     const buf = req.body as Buffer;
     if (!Buffer.isBuffer(buf) || buf.length === 0) throw new HttpError(400, 'Send the frame as the request body');
-    const debug = takeScanDebug(buf.length);
+    const { frames } = recentScan();
     const k = Number(q.k);
-    if (!Number.isInteger(k) || k < -1 || k >= debug.frames) throw new HttpError(400, 'k is not a frame of this scan');
-    const crop = {
-      k,
-      x: Math.round(num(q.x, 'x', 0)),
-      y: Math.round(num(q.y, 'y', 0)),
-      w: Math.round(num(q.w, 'w', 1)),
-      h: Math.round(num(q.h, 'h', 1)),
-      step: Math.round(num(q.step ?? 1, 'step', 1, 16)),
-      gz: q.gz === '1',
-    };
+    if (!Number.isInteger(k) || k < -1 || k >= frames) throw new HttpError(400, 'k is not a frame of this scan');
+    const int = (v: string | undefined, name: string, min: number) => Math.round(num(v, name, min, 10_000));
+    const crop = { k, x: int(q.x, 'x', 0), y: int(q.y, 'y', 0), w: int(q.w, 'w', 1), h: int(q.h, 'h', 1), step: int(q.step ?? '1', 'step', 1), gz: q.gz === '1' };
     const file = `frame-${k}.gray${crop.gz ? '.gz' : ''}`;
+    const line = JSON.stringify({ ...crop, file }) + '\n';
+    takeScanDebug(buf.length + Buffer.byteLength(line));
     mkdirSync(scanDebugDir, { recursive: true });
     writeFileSync(join(scanDebugDir, file), buf);
-    appendFileSync(join(scanDebugDir, 'frames.jsonl'), JSON.stringify({ ...crop, file }) + '\n');
+    appendFileSync(join(scanDebugDir, 'frames.jsonl'), line);
     return { ok: true };
   });
   app.post('/api/scan/debug/meta', async (req) => {
     const json = JSON.stringify(req.body ?? {}, null, 2);
-    takeScanDebug(json.length);
+    takeScanDebug(Buffer.byteLength(json));
     mkdirSync(scanDebugDir, { recursive: true });
     writeFileSync(join(scanDebugDir, 'meta.json'), json);
     return { ok: true };
