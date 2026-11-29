@@ -199,7 +199,7 @@ The owner wants this in v1. The rooflines have many peaks and valleys, so manual
 **Flow**
 
 1. **Set up** (step 1 of 3): phone on a tripod or other fixed surface after dark, whole house in frame. Capture a background frame with lights off; this becomes the preview photo.
-2. **Scan** (step 2 of 3): the browser drives a step-locked loop: ask the server for pattern *k*, wait about 300 ms after the server confirms, grab a frame (average two), repeat. Not free-running video.
+2. **Scan** (step 2 of 3): the browser first times the camera: it blinks a quarter of the lights twice and watches when each change shows up (phone video arrives late, more so in the dark; the first real scan read frames that still showed the previous pattern after a fixed 300 ms). Then it drives a step-locked loop: ask the server for pattern *k*, wait the measured delay plus 150 ms (at least 300 ms) after the server confirms, grab a frame (average two), repeat. Not free-running video. If no blink is seen, the scan stops and says the camera cannot see the lights.
 3. **Review** (step 3 of 3): show results on the map review screen; user fixes, names sections, saves.
 
 **Patterns**
@@ -207,17 +207,19 @@ The owner wants this in v1. The rooflines have many peaks and valleys, so manual
 - Drive pixels with DDP realtime frames at low brightness (to limit bloom), re-sent about once a second so WLED does not time out.
 - Encode each LED's index in Gray code, one frame per bit plus its inverse. Around 600 LEDs needs 10 bits, so 20 frames, plus all-on and all-off.
 - Neighboring LEDs blur together from across the street. Scan in 4 interleaved passes (LEDs where `index mod 4 == pass`), so lit LEDs are always separated. Roughly 90 frames, about 40 seconds.
-- Add one or two parity bits to reject misreads.
+- Three check bits (parity of all, even, and bits 0-1 of every four Gray bits) reject misreads: one parity bit let half of all misread codes through, each landing at a random index. 829 LEDs in 4 passes is 96 frames.
+- The server sends each new pattern again 40 and 120 ms later: a dropped UDP packet would otherwise leave part of the strip on the old pattern until the once-a-second resend.
 
 **Decode** (pure function in `packages/shared`, runs in the browser, tested against synthetic frames)
 
-1. Lit mask per pass: all-on minus all-off, thresholded.
-2. Connected components give candidate blobs; take the intensity-weighted centroid.
-3. For each blob and each bit: sign of (pattern frame minus inverse frame) inside the blob.
-4. Gray-decode to an LED index; discard parity failures; on duplicates keep the brightest.
+1. Lit spots per pass: peaks of the blurred (all-on minus all-off) image above a threshold set from the frame's own noise (6 sigma, from the median absolute difference), that stand clear of a ring 4 px out (a point of light, not a window brightening with exposure). Peaks, not connected regions: two blooming neighbors merge into one region, which decoded to nothing (0 of 420 in the synthetic test). Intensity-weighted centroid within 2 px.
+2. Every frame's sum over the spot is taken against the median of a ring just outside it, so exposure changes cancel locally.
+3. For each spot and each bit: sign of (pattern minus inverse). Reject the spot if any bit's |pattern - inverse| is under 0.3 of (on - off), or if pattern + inverse differs from on + off by more than 0.6 of (on - off) on average (a real light is lit in exactly one of each pair; flicker and noise are not).
+4. Gray-decode to an LED index; discard check-bit failures; on duplicates keep the brightest. Missing lights are interpolated, misplaced ones are drawn in the wrong spot, so the thresholds favor dropping.
 5. Sanity check: consecutive indices should be near each other. Flag outliers.
 6. LEDs never seen are interpolated along the strip between seen neighbors and marked `estimated`.
 7. Store coordinates normalized to the background frame.
+8. The browser uploads the latest scan's frames (8-bit, cropped to where lights were found, gzipped) and a `meta.json` with camera settings, timing samples and per-pass counts to `DATA_DIR/scan-debug/`; `node scripts/decode-scan.ts <dir> [options JSON]` re-runs the decoder on them. Only the latest scan is kept.
 
 **Review screen**
 

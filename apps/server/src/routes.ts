@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { isIP } from 'node:net';
 import { hostname } from 'node:os';
@@ -459,9 +459,27 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
 
   // ---------- scan ----------
 
+  // The latest scan's camera frames, kept for troubleshooting the decoder against real captures.
+  // Bounded so nothing on the network can fill the disk through it: frames of the scan started
+  // in the last 15 minutes only, at most 64 MB in all.
+  const scanDebugDir = join(dataDir, 'scan-debug');
+  const SCAN_DEBUG_MAX_BYTES = 64 * 1024 * 1024;
+  let scanDebug: { frames: number; startedAt: number; bytes: number } | null = null;
+  const recentScan = () => {
+    if (!scanDebug || Date.now() - scanDebug.startedAt > 15 * 60_000) throw new HttpError(409, 'No recent scan');
+    return scanDebug;
+  };
+  const takeScanDebug = (bytes: number) => {
+    const debug = recentScan();
+    if (debug.bytes + bytes > SCAN_DEBUG_MAX_BYTES) throw new HttpError(413, 'Scan frames are over the size limit');
+    debug.bytes += bytes;
+  };
   app.post('/api/scan/start', async (req) => {
     const passes = num((req.body as { passes?: number })?.passes ?? 4, 'passes', 1, 8);
     const plan = engine.startScan(passes);
+    rmSync(scanDebugDir, { recursive: true, force: true });
+    mkdirSync(scanDebugDir, { recursive: true });
+    scanDebug = { frames: plan.frames.length, startedAt: Date.now(), bytes: 0 };
     return { ledCount: plan.ledCount, passes: plan.passes, bits: plan.bits, totalBits: plan.totalBits, frames: plan.frames.length };
   });
   app.post('/api/scan/frame', async (req) => {
@@ -472,6 +490,32 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
   });
   app.post('/api/scan/stop', async () => {
     engine.stopScan(true);
+    return { ok: true };
+  });
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: 16 * 1024 * 1024 }, (_req, body, done) => done(null, body));
+  /** One captured frame: 8-bit luma of a crop (x, y, w, h in frame pixels, every `step`th pixel), maybe gzipped. */
+  app.post('/api/scan/debug/frame', async (req) => {
+    const q = req.query as Record<string, string | undefined>;
+    const buf = req.body as Buffer;
+    if (!Buffer.isBuffer(buf) || buf.length === 0) throw new HttpError(400, 'Send the frame as the request body');
+    const { frames } = recentScan();
+    const k = Number(q.k);
+    if (!Number.isInteger(k) || k < -1 || k >= frames) throw new HttpError(400, 'k is not a frame of this scan');
+    const int = (v: string | undefined, name: string, min: number) => Math.round(num(v, name, min, 10_000));
+    const crop = { k, x: int(q.x, 'x', 0), y: int(q.y, 'y', 0), w: int(q.w, 'w', 1), h: int(q.h, 'h', 1), step: int(q.step ?? '1', 'step', 1), gz: q.gz === '1' };
+    const file = `frame-${k}.gray${crop.gz ? '.gz' : ''}`;
+    const line = JSON.stringify({ ...crop, file }) + '\n';
+    takeScanDebug(buf.length + Buffer.byteLength(line));
+    mkdirSync(scanDebugDir, { recursive: true });
+    writeFileSync(join(scanDebugDir, file), buf);
+    appendFileSync(join(scanDebugDir, 'frames.jsonl'), line);
+    return { ok: true };
+  });
+  app.post('/api/scan/debug/meta', async (req) => {
+    const json = JSON.stringify(req.body ?? {}, null, 2);
+    takeScanDebug(Buffer.byteLength(json));
+    mkdirSync(scanDebugDir, { recursive: true });
+    writeFileSync(join(scanDebugDir, 'meta.json'), json);
     return { ok: true };
   });
 

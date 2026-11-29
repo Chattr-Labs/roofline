@@ -4,10 +4,16 @@ import { averageImages, rgbaToGray, type GrayImage } from '@roofline/shared';
 
 export interface FrameGrabber {
   kind: 'camera' | 'simulated';
-  /** Settle time after the server confirms a pattern, in ms. */
+  /** Shortest settle time after the server confirms a pattern, in ms; the scan measures the real one. */
   settleMs: number;
+  /** How long to watch for a change in the lights when timing the camera, in ms. */
+  watchMs: number;
   /** One luma frame (averaged over a couple of captures for a real camera). */
   grab(): Promise<GrayImage>;
+  /** The next single luma frame, as soon as it arrives. */
+  grabOne(): Promise<GrayImage>;
+  /** What the camera reports about itself (resolution, frame rate), for troubleshooting. */
+  info(): Record<string, unknown>;
   /** A JPEG of what the camera sees now, for the background photo. */
   photo(): Promise<{ blob: Blob; width: number; height: number }>;
   stop(): void;
@@ -66,6 +72,15 @@ export function cameraGrabber(video: HTMLVideoElement, stream: MediaStream): Fra
   return {
     kind: 'camera',
     settleMs: 300,
+    watchMs: 2000,
+    async grabOne() {
+      await nextFrame();
+      return capture();
+    },
+    info() {
+      const t = stream.getVideoTracks()[0];
+      return { ...(t?.getSettings() ?? {}), label: t?.label, videoWidth: video.videoWidth, videoHeight: video.videoHeight };
+    },
     async grab() {
       await nextFrame();
       const a = capture();
@@ -105,7 +120,10 @@ export function simulatedGrabber(width = 1000, height = 500, onFrame?: (im: Gray
   return {
     kind: 'simulated',
     settleMs: 30,
+    watchMs: 500,
     grab: fetchFrame,
+    grabOne: fetchFrame,
+    info: () => ({ width, height }),
     async photo() {
       const im = await fetchFrame();
       const c = document.createElement('canvas');
@@ -127,6 +145,47 @@ export function simulatedGrabber(width = 1000, height = 500, onFrame?: (im: Gray
     },
     stop() {},
   };
+}
+
+export interface FrameCrop {
+  bytes: Uint8Array;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  step: number;
+}
+
+/**
+ * 8-bit copy of the part of a frame where lights were found (with a margin), or of the whole
+ * frame at half resolution if none were. Taken right away so the full frame can be freed.
+ */
+export function cropFrame(im: GrayImage, bounds: { x: number; y: number; width: number; height: number } | null, margin = 24): FrameCrop {
+  const step = bounds ? 1 : 2;
+  const x = bounds ? Math.max(0, bounds.x - margin) : 0;
+  const y = bounds ? Math.max(0, bounds.y - margin) : 0;
+  const x1 = bounds ? Math.min(im.width, bounds.x + bounds.width + margin) : im.width;
+  const y1 = bounds ? Math.min(im.height, bounds.y + bounds.height + margin) : im.height;
+  const w = Math.ceil((x1 - x) / step);
+  const h = Math.ceil((y1 - y) / step);
+  const bytes = new Uint8Array(w * h);
+  for (let r = 0; r < h; r++) {
+    const row = (y + r * step) * im.width + x;
+    for (let c = 0; c < w; c++) bytes[r * w + c] = Math.max(0, Math.min(255, Math.round(im.data[row + c * step])));
+  }
+  return { bytes, x, y, w, h, step };
+}
+
+/** Send a frame crop to the server (gzipped where the browser can), kept with the latest scan for troubleshooting. */
+export async function uploadScanFrame(k: number, c: FrameCrop): Promise<void> {
+  let body: Blob = new Blob([c.bytes as BlobPart]);
+  let gz = 0;
+  if (typeof CompressionStream !== 'undefined') {
+    body = await new Response(body.stream().pipeThrough(new CompressionStream('gzip'))).blob();
+    gz = 1;
+  }
+  const q = new URLSearchParams({ k: String(k), x: String(c.x), y: String(c.y), w: String(c.w), h: String(c.h), step: String(c.step), gz: String(gz) });
+  await fetch(`/api/scan/debug/frame?${q}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body });
 }
 
 /** Draw a luma frame into a canvas (simulated camera view). */

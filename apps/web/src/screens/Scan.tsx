@@ -4,18 +4,31 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { assembleMap, decodePass, makeScanPlan, type DecodedLed, type GrayImage, type PassFrames, type ScanPlan } from '@roofline/shared';
+import {
+  assembleMap,
+  brightening,
+  decodePass,
+  makeScanPlan,
+  settleTime,
+  type DecodedLed,
+  type GrayImage,
+  type PassFrames,
+  type ScanPlan,
+  type TimedScore,
+} from '@roofline/shared';
 import { request, useSnap, useStore } from '../store.tsx';
 import { Segmented } from '../components/common.tsx';
 import {
   SCAN_RESULT_KEY,
   cameraAvailable,
   cameraGrabber,
+  cropFrame,
   drawGray,
   openCamera,
   simulatedGrabber,
   type FrameGrabber,
   type StoredScanResult,
+  uploadScanFrame,
 } from '../lib/camera.ts';
 
 type Phase = 'setup' | 'scanning' | 'finishing';
@@ -167,16 +180,52 @@ export function Scan() {
       wakeRef.current = null;
     }
 
+    // What this scan saw, saved on the server with its frames for troubleshooting.
+    const debug: Record<string, unknown> = { startedAt: new Date().toISOString(), userAgent: navigator.userAgent, source: grabber.kind, camera: grabber.info() };
+    let uploads: Promise<void> = Promise.resolve();
+    const save = (first: number, frames: GrayImage[], bounds: Parameters<typeof cropFrame>[1]) => {
+      const crops = frames.map((im) => cropFrame(im, bounds));
+      uploads = uploads.then(async () => {
+        for (let i = 0; i < crops.length; i++) await uploadScanFrame(first + i, crops[i]).catch(() => {});
+      });
+    };
+
     try {
       const info = await request<{ ledCount: number; passes: number; frames: number }>('POST', '/api/scan/start', { passes: Number(passes) });
       const plan: ScanPlan = makeScanPlan(info.ledCount, info.passes);
+      debug.plan = { ledCount: plan.ledCount, passes: plan.passes, bits: plan.bits, totalBits: plan.totalBits, frames: plan.frames.length };
 
       // Background photo with every light dark.
       await request('POST', '/api/scan/frame', { frame: -1 });
       await sleep(grabber.kind === 'camera' ? 600 : 60);
       const photo = await grabber.photo();
 
+      // Time the camera: blink some lights and see when each change shows up. Phones deliver video
+      // late, more so in the dark, and a frame read too early still shows the previous pattern.
+      const dark = await grabber.grab();
+      save(-1, [dark], null);
+      const watch = async (frame: number, rising: boolean) => {
+        const samples: TimedScore[] = [{ t: 0, score: brightening(await grabber.grabOne(), dark) }];
+        const start = performance.now();
+        await request('POST', '/api/scan/frame', { frame });
+        while (performance.now() - start < grabber.watchMs) {
+          if (cancelRef.current) throw new Cancelled();
+          const im = await grabber.grabOne();
+          samples.push({ t: performance.now() - start, score: brightening(im, dark) });
+        }
+        return { settle: settleTime(samples, rising), samples: samples.map((x) => [Math.round(x.t), Math.round(x.score)]) };
+      };
+      const trials = [];
+      for (let i = 0; i < 2; i++) trials.push(await watch(1, true), await watch(-1, false));
+      debug.timing = trials;
+      const delays = trials.map((t) => t.settle).filter((t): t is number => t !== null);
+      if (delays.length === 0) throw new Error('The camera could not see the lights blink. Check that the lights are in the picture, then try again.');
+      const settle = Math.round(Math.min(2500, Math.max(grabber.settleMs, Math.max(...delays) + 150)));
+      debug.settleMs = settle;
+
       const leds: DecodedLed[] = [];
+      const passResults: unknown[] = [];
+      debug.passes = passResults;
       let size = { width: 0, height: 0 };
       const perPass = 2 + 2 * plan.totalBits;
       const t0 = performance.now();
@@ -189,7 +238,7 @@ export function Scan() {
         await waitWhilePaused();
         lastFrameRef.current = frame;
         await request('POST', '/api/scan/frame', { frame });
-        await sleep(grabber.settleMs);
+        await sleep(settle);
         const im = await grabber.grab();
         if (cancelRef.current) throw new Cancelled();
         k++;
@@ -216,7 +265,10 @@ export function Scan() {
           bits.push({ pos, neg });
         }
         size = { width: on.width, height: on.height };
-        leds.push(...decodePass(plan, { pass, off, on, bits }).leds);
+        const result = decodePass(plan, { pass, off, on, bits });
+        leds.push(...result.leds);
+        passResults.push({ pass, candidates: result.candidates, decoded: result.leds.length, rejected: result.rejected, bounds: result.bounds });
+        save(base, [off, on, ...bits.flatMap((b) => [b.pos, b.neg])], result.bounds);
         updateFound();
         setProgress((p) => ({ ...p, found: { ...found } }));
       }
@@ -230,6 +282,8 @@ export function Scan() {
         size.height,
         byStart.map((r) => ({ start: r.start, count: r.count })),
       );
+      debug.frame = size;
+      debug.result = { seen: map.seen, estimated: map.estimated.length, outliers: map.outliers.length };
       const stored: StoredScanResult = {
         points: map.points,
         estimated: map.estimated,
@@ -241,13 +295,17 @@ export function Scan() {
       sessionStorage.setItem(SCAN_RESULT_KEY, JSON.stringify(stored));
       const up = await fetch(`/api/photo?w=${photo.width}&h=${photo.height}`, { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: photo.blob });
       if (!up.ok) showError('The background photo could not be saved.');
+      // Frames go up during the scan; give the last ones a moment.
+      await Promise.race([uploads, sleep(15_000)]);
       // Only take the user to the review if they are still on this page.
       if (!cancelRef.current) navigate('/map?review=1');
     } catch (e) {
       await request('POST', '/api/scan/stop').catch(() => {});
+      debug.error = e instanceof Cancelled ? 'cancelled' : (e as Error).message;
       if (!(e instanceof Cancelled)) showError(`Scan stopped: ${(e as Error).message}`);
       setPhase('setup');
     } finally {
+      void request('POST', '/api/scan/debug/meta', debug).catch(() => {});
       scanningRef.current = false;
       await wakeRef.current?.release().catch(() => {});
       wakeRef.current = null;
@@ -353,7 +411,7 @@ export function Scan() {
           : [
               'Wait until after dark. Stand across the street so the whole house fits in the picture.',
               'Keep the phone still. A tripod, a fence post or the car roof all work.',
-              'The lights go dark for a photo of the house, then blink in patterns for about a minute.',
+              'The lights go dark for a photo of the house, then blink in patterns for a minute or two.',
             ]
         ).map((tip, i) => (
           <div className="tip" key={i}>

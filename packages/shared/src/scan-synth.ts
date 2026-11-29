@@ -19,6 +19,12 @@ export interface SynthScene {
   gainJitter?: number;
   noise?: number;
   seed?: number;
+  /** Per-LED brightness multiplier (far or dim lights), default 1. */
+  brightness?: number[];
+  /** Bright static areas (a lit window, an open garage) that change with exposure like the rest. */
+  glare?: Array<{ x: number; y: number; width: number; height: number; level: number }>;
+  /** Areas that flicker from frame to frame (a light banding on a phone camera). */
+  flicker?: Array<{ x: number; y: number; width: number; height: number; level: number; amplitude: number }>;
 }
 
 function rng(seed: number) {
@@ -40,20 +46,35 @@ export function renderLit(scene: SynthScene, lit: (index: number) => boolean, ra
   const noise = scene.noise ?? 3;
   const data = new Float32Array(w * h);
   for (let i = 0; i < data.length; i++) data[i] = ambient;
+  for (const g of scene.glare ?? []) {
+    for (let y = Math.max(0, g.y); y < Math.min(h, g.y + g.height); y++) {
+      for (let x = Math.max(0, g.x); x < Math.min(w, g.x + g.width); x++) data[y * w + x] += g.level;
+    }
+  }
   const r = Math.ceil(sigma * 3);
   scene.positions.forEach((p, i) => {
     if (!p || !lit(i)) return;
+    const k = peak * (scene.brightness?.[i] ?? 1);
     const x0 = Math.round(p.x);
     const y0 = Math.round(p.y);
     for (let y = Math.max(0, y0 - r); y <= Math.min(h - 1, y0 + r); y++) {
       for (let x = Math.max(0, x0 - r); x <= Math.min(w - 1, x0 + r); x++) {
         const d2 = (x - p.x) ** 2 + (y - p.y) ** 2;
-        data[y * w + x] += peak * Math.exp(-d2 / (2 * sigma * sigma));
+        data[y * w + x] += k * Math.exp(-d2 / (2 * sigma * sigma));
       }
     }
   });
   for (let i = 0; i < data.length; i++) {
     data[i] = Math.min(255, Math.max(0, data[i] * gain + (rand() * 2 - 1) * noise));
+  }
+  for (const f of scene.flicker ?? []) {
+    const phase = rand() * 50;
+    for (let y = Math.max(0, f.y); y < Math.min(h, f.y + f.height); y++) {
+      for (let x = Math.max(0, f.x); x < Math.min(w, f.x + f.width); x++) {
+        const v = f.level + (rand() * 2 - 1) * f.amplitude + 0.75 * f.amplitude * Math.sin((y + phase) / 3);
+        data[y * w + x] = Math.min(255, Math.max(0, v));
+      }
+    }
   }
   return { width: w, height: h, data };
 }

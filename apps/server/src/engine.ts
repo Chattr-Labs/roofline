@@ -101,7 +101,15 @@ export class Engine extends EventEmitter<EngineEvents> {
   private stopped = false;
 
   // scan
-  private scan: { plan: ScanPlan; frame: number; seq: number; timer: NodeJS.Timeout | null; idle: NodeJS.Timeout | null; level: number } | null = null;
+  private scan: {
+    plan: ScanPlan;
+    frame: number;
+    seq: number;
+    timer: NodeJS.Timeout | null;
+    resends: NodeJS.Timeout[];
+    idle: NodeJS.Timeout | null;
+    level: number;
+  } | null = null;
 
   constructor(opts: EngineOptions) {
     super();
@@ -601,7 +609,7 @@ export class Engine extends EventEmitter<EngineEvents> {
     this.cancelTry(false);
     const plan = makeScanPlan(ledCount, passes);
     const level = Math.max(1, Math.min(settings.scanBrightness, settings.brightnessCap));
-    this.scan = { plan, frame: -1, seq: 0, timer: null, idle: null, level };
+    this.scan = { plan, frame: -1, seq: 0, timer: null, resends: [], idle: null, level };
     this.log.info(`scan started: ${ledCount} LEDs, ${plan.frames.length} frames, level ${level}`);
     this.touchScan();
     this.emit('scan', this.scanStatus());
@@ -617,6 +625,10 @@ export class Engine extends EventEmitter<EngineEvents> {
     const rgb = k < 0 ? new Uint8Array(scan.plan.ledCount * 3) : frameRGB(scan.plan, scan.plan.frames[k], scan.level);
     this.client.sendDdp(rgb);
     if (scan.timer) clearInterval(scan.timer);
+    for (const t of scan.resends) clearTimeout(t);
+    // Wi-Fi drops a UDP packet now and then, which would leave part of the strip on the previous
+    // pattern for a whole second. Send each new pattern again shortly after.
+    scan.resends = [40, 120].map((ms) => setTimeout(() => this.client.sendDdp(rgb), ms));
     scan.timer = setInterval(() => this.client.sendDdp(rgb), 1000);
     this.touchScan();
     this.emit('scan', this.scanStatus());
@@ -635,6 +647,7 @@ export class Engine extends EventEmitter<EngineEvents> {
   stopScan(restore = true) {
     if (!this.scan) return;
     if (this.scan.timer) clearInterval(this.scan.timer);
+    for (const t of this.scan.resends) clearTimeout(t);
     if (this.scan.idle) clearTimeout(this.scan.idle);
     this.scan = null;
     this.emit('scan', this.scanStatus());

@@ -3,17 +3,17 @@
 //
 // Each pass lights only LEDs with index % passes == pass, so lit LEDs are always separated by
 // dark ones. Within a pass, LED k = floor(index / passes) is identified by its Gray code, one
-// frame per bit plus its inverse, plus one even-parity bit. The decoder only looks at
-// differences between frames, never at absolute brightness, so phone auto-exposure is harmless.
+// frame per bit plus its inverse, plus three check bits. The decoder only looks at differences
+// between frames, never at absolute brightness, so phone auto-exposure is harmless.
 
 import type { MapPoint } from './types.ts';
 
 export interface ScanPlan {
   ledCount: number;
   passes: number;
-  /** Gray-code bits per LED (without parity). */
+  /** Gray-code bits per LED (without check bits). */
   bits: number;
-  /** Bits including parity. */
+  /** Bits including the check bits. */
   totalBits: number;
   frames: ScanFrame[];
 }
@@ -35,16 +35,30 @@ const popcount = (n: number) => {
   return c;
 };
 
-/** Code word for slot k: Gray code with an even-parity bit as the top bit. */
+/** Check bits above the Gray code. One parity bit lets half of all misreads through; three let one in eight. */
+export const CHECK_BITS = 3;
+
+/** Parity of all bits, of the even bits, and of bits 0-1 of every four: any single wrong bit changes the first. */
+function checkBits(g: number): number {
+  return (popcount(g) & 1) | ((popcount(g & 0x55555555) & 1) << 1) | ((popcount(g & 0x33333333) & 1) << 2);
+}
+
+/** Code word for slot k: Gray code with the check bits on top. */
 export function codeWord(k: number, bits: number): number {
   const g = gray(k);
-  return g | ((popcount(g) & 1) << bits);
+  return g | (checkBits(g) << bits);
+}
+
+/** The slot a read word stands for, or null if its check bits do not match. */
+export function decodeWord(word: number, bits: number): number | null {
+  const g = word & ((1 << bits) - 1);
+  return word >>> bits === checkBits(g) ? ungray(g) : null;
 }
 
 export function makeScanPlan(ledCount: number, passes = 4): ScanPlan {
   const perPass = Math.ceil(ledCount / passes);
   const bits = Math.max(1, Math.ceil(Math.log2(Math.max(2, perPass))));
-  const totalBits = bits + 1;
+  const totalBits = bits + CHECK_BITS;
   const frames: ScanFrame[] = [];
   for (let pass = 0; pass < passes; pass++) {
     frames.push({ pass, kind: 'off' }, { pass, kind: 'on' });
@@ -101,69 +115,167 @@ export interface Blob {
   area: number;
   strength: number;
   pixels: Int32Array;
+  /** Pixels just outside the light, for its local background in each frame. */
+  ring: Int32Array;
 }
 
 export interface DecodeOptions {
-  /** Fraction of the brightest difference used as the lit threshold. */
+  /** Lit threshold as a multiple of the frame's noise level. */
+  noiseFactor?: number;
+  /** Lit threshold as a fraction of the brightest difference (a floor for very clean frames). */
   thresholdFraction?: number;
   /** Absolute floor for the lit threshold, in image units. */
   thresholdFloor?: number;
+  /** Lit pixels a light needs (within `radius` of its peak). */
   minArea?: number;
-  /** Bits whose (pos - neg) margin is below this fraction of the blob's strength count as unreadable. */
+  /** Peaks closer than this (pixels) count as one light. */
+  minSeparation?: number;
+  /** Pixels around a peak that belong to its light. */
+  radius?: number;
+  /** Bits whose (pos - neg) is below this fraction of the light's (on - off) count as unreadable. */
   minBitConfidence?: number;
+  /**
+   * A real light is lit in exactly one frame of each pair, so pos + neg should match on + off.
+   * Lights whose mean mismatch (as a fraction of on - off) is above this are noise, not lights.
+   */
+  maxMismatch?: number;
 }
 
-/** Lit blobs of one pass: (on - off) thresholded, 8-connected components, weighted centroids. */
+/** 3x3 box blur. */
+function blur3(src: Float32Array, w: number, h: number): Float32Array {
+  const tmp = new Float32Array(src.length);
+  const out = new Float32Array(src.length);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const l = x > 0 ? src[row + x - 1] : src[row + x];
+      const r = x < w - 1 ? src[row + x + 1] : src[row + x];
+      tmp[row + x] = (l + src[row + x] + r) / 3;
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    const up = y > 0 ? y - 1 : y;
+    const dn = y < h - 1 ? y + 1 : y;
+    for (let x = 0; x < w; x++) out[y * w + x] = (tmp[up * w + x] + tmp[y * w + x] + tmp[dn * w + x]) / 3;
+  }
+  return out;
+}
+
+/** Noise level (standard deviation) of a mostly-dark difference image, from its median absolute value. */
+export function noiseSigma(diff: Float32Array): number {
+  const step = Math.max(1, Math.floor(diff.length / 200_000));
+  const sample = new Float32Array(Math.ceil(diff.length / step));
+  let n = 0;
+  for (let i = 0; i < diff.length; i += step) sample[n++] = Math.abs(diff[i]);
+  const s = sample.subarray(0, n).sort();
+  return 1.4826 * (s[Math.floor(n / 2)] ?? 0);
+}
+
+/**
+ * Lit lights of one pass: peaks of the (on - off) difference that stand clear of the noise and of
+ * their surroundings. Working from peaks rather than connected regions keeps two blooming lights
+ * apart, and the threshold follows the frame's noise, so dim lights far away are found next to
+ * bright ones close by.
+ */
 export function findBlobs(on: GrayImage, off: GrayImage, opts: DecodeOptions = {}): Blob[] {
   const { width: w, height: h } = on;
   const n = w * h;
   const diff = new Float32Array(n);
+  for (let i = 0; i < n; i++) diff[i] = on.data[i] - off.data[i];
+  const sm = blur3(diff, w, h);
   let max = 0;
-  for (let i = 0; i < n; i++) {
-    const d = on.data[i] - off.data[i];
-    diff[i] = d > 0 ? d : 0;
-    if (diff[i] > max) max = diff[i];
-  }
-  const thr = Math.max(opts.thresholdFloor ?? 8, (opts.thresholdFraction ?? 0.25) * max);
-  const label = new Int32Array(n).fill(-1);
-  const blobs: Blob[] = [];
-  const stack: number[] = [];
-  const minArea = opts.minArea ?? 2;
-  for (let start = 0; start < n; start++) {
-    if (label[start] !== -1 || diff[start] < thr) continue;
-    const id = blobs.length;
-    const px: number[] = [];
-    let sw = 0;
-    let sx = 0;
-    let sy = 0;
-    stack.push(start);
-    label[start] = id;
-    while (stack.length) {
-      const p = stack.pop()!;
-      px.push(p);
-      const x = p % w;
-      const y = (p - x) / w;
-      const v = diff[p];
-      sw += v;
-      sx += v * x;
-      sy += v * y;
-      for (let dy = -1; dy <= 1; dy++) {
-        const yy = y + dy;
-        if (yy < 0 || yy >= h) continue;
+  for (let i = 0; i < n; i++) if (sm[i] > max) max = sm[i];
+  const thr = Math.max(opts.thresholdFloor ?? 3, (opts.noiseFactor ?? 6) * noiseSigma(sm), (opts.thresholdFraction ?? 0.03) * max);
+  const R = opts.radius ?? 2;
+  const minSep = opts.minSeparation ?? 2;
+  const minArea = opts.minArea ?? 1;
+  // Ring of samples 4 px out: a light is a point, a change in exposure or a lit window is not.
+  const ring = [
+    [4, 0],
+    [-4, 0],
+    [0, 4],
+    [0, -4],
+    [3, 3],
+    [-3, 3],
+    [3, -3],
+    [-3, -3],
+  ];
+
+  const peaks: number[] = [];
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      const v = sm[i];
+      if (v < thr) continue;
+      let isPeak = true;
+      for (let dy = -1; dy <= 1 && isPeak; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
-          const xx = x + dx;
-          if (xx < 0 || xx >= w || (dx === 0 && dy === 0)) continue;
-          const q = yy * w + xx;
-          if (label[q] === -1 && diff[q] >= thr) {
-            label[q] = id;
-            stack.push(q);
+          if (!dx && !dy) continue;
+          const q = i + dy * w + dx;
+          // Ties go to the earlier pixel, so a flat top gives one peak.
+          if (sm[q] > v || (sm[q] === v && q < i)) {
+            isPeak = false;
+            break;
           }
         }
       }
+      if (!isPeak) continue;
+      const around: number[] = [];
+      for (const [dx, dy] of ring) {
+        const xx = Math.min(w - 1, Math.max(0, x + dx));
+        const yy = Math.min(h - 1, Math.max(0, y + dy));
+        around.push(sm[yy * w + xx]);
+      }
+      around.sort((a, b) => a - b);
+      const surround = (around[3] + around[4]) / 2;
+      if (v - surround < Math.max(thr, 0.35 * v)) continue;
+      peaks.push(i);
     }
-    blobs.push({ x: sx / sw, y: sy / sw, area: px.length, strength: sw, pixels: Int32Array.from(px) });
   }
-  return blobs.filter((b) => b.area >= minArea);
+  peaks.sort((a, b) => sm[b] - sm[a]);
+
+  const taken = new Uint8Array(n);
+  const blobs: Blob[] = [];
+  for (const p of peaks) {
+    if (taken[p]) continue;
+    const px = p % w;
+    const py = (p - px) / w;
+    for (let y = Math.max(0, py - minSep); y <= Math.min(h - 1, py + minSep); y++) {
+      for (let x = Math.max(0, px - minSep); x <= Math.min(w - 1, px + minSep); x++) taken[y * w + x] = 1;
+    }
+    const pixels: number[] = [];
+    let sw = 0;
+    let sx = 0;
+    let sy = 0;
+    let area = 0;
+    for (let y = Math.max(0, py - R); y <= Math.min(h - 1, py + R); y++) {
+      for (let x = Math.max(0, px - R); x <= Math.min(w - 1, px + R); x++) {
+        const q = y * w + x;
+        if (sm[q] < 0.5 * thr && q !== p) continue;
+        pixels.push(q);
+        const v = Math.max(0, diff[q]);
+        sw += v;
+        sx += v * x;
+        sy += v * y;
+        if (sm[q] >= thr) area++;
+      }
+    }
+    if (area < minArea || sw <= 0) continue;
+    const ringPx: number[] = [];
+    const D = R + 2;
+    for (let d = -D; d <= D; d++) {
+      for (const [x, y] of [
+        [px + d, py - D],
+        [px + d, py + D],
+        [px - D, py + d],
+        [px + D, py + d],
+      ]) {
+        if (x >= 0 && x < w && y >= 0 && y < h && (Math.abs(d) < D || y === py - D || y === py + D)) ringPx.push(y * w + x);
+      }
+    }
+    blobs.push({ x: sx / sw, y: sy / sw, area, strength: sw, pixels: Int32Array.from(pixels), ring: Int32Array.from(new Set(ringPx)) });
+  }
+  return blobs;
 }
 
 export interface DecodedLed {
@@ -174,30 +286,68 @@ export interface DecodedLed {
   confidence: number;
 }
 
-export function decodePass(plan: ScanPlan, frames: PassFrames, opts: DecodeOptions = {}): { leds: DecodedLed[]; rejected: number } {
+export interface PassResult {
+  leds: DecodedLed[];
+  /** Lit spots that did not decode to a light. */
+  rejected: number;
+  /** Lit spots found before decoding. */
+  candidates: number;
+  /** Bounding box of every lit spot, in image pixels (null if none). */
+  bounds: { x: number; y: number; width: number; height: number } | null;
+}
+
+export function decodePass(plan: ScanPlan, frames: PassFrames, opts: DecodeOptions = {}): PassResult {
   const blobs = findBlobs(frames.on, frames.off, opts);
-  const minConf = opts.minBitConfidence ?? 0.08;
+  const minConf = opts.minBitConfidence ?? 0.3;
+  const maxMismatch = opts.maxMismatch ?? 0.6;
   const byIndex = new Map<number, DecodedLed>();
   let rejected = 0;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
   for (const b of blobs) {
-    let word = 0;
-    let minMargin = Infinity;
-    let base = 0;
-    for (const p of b.pixels) base += Math.max(0, frames.on.data[p] - frames.off.data[p]);
-    for (let bit = 0; bit < plan.totalBits; bit++) {
-      const { pos, neg } = frames.bits[bit];
+    x0 = Math.min(x0, b.x);
+    y0 = Math.min(y0, b.y);
+    x1 = Math.max(x1, b.x);
+    y1 = Math.max(y1, b.y);
+    // Each frame's light minus its local background, so exposure changes cancel out.
+    const ringVals = new Float32Array(b.ring.length);
+    const level = (im: GrayImage) => {
+      for (let i = 0; i < b.ring.length; i++) ringVals[i] = im.data[b.ring[i]];
+      ringVals.sort();
+      const bg = ringVals.length ? ringVals[ringVals.length >> 1] : 0;
       let s = 0;
-      for (const p of b.pixels) s += pos.data[p] - neg.data[p];
-      if (s > 0) word |= 1 << bit;
-      minMargin = Math.min(minMargin, Math.abs(s) / Math.max(1e-6, base));
-    }
-    const g = word & ((1 << plan.bits) - 1);
-    const parity = (word >>> plan.bits) & 1;
-    if ((popcount(g) & 1) !== parity || minMargin < minConf) {
+      for (const p of b.pixels) s += im.data[p] - bg;
+      return s;
+    };
+    const on = level(frames.on);
+    const off = level(frames.off);
+    const base = on - off;
+    const both = on + off;
+    if (base <= 0) {
       rejected++;
       continue;
     }
-    const index = ungray(g) * plan.passes + frames.pass;
+    let word = 0;
+    let minMargin = Infinity;
+    let mismatch = 0;
+    for (let bit = 0; bit < plan.totalBits; bit++) {
+      const pos = level(frames.bits[bit].pos);
+      const neg = level(frames.bits[bit].neg);
+      const d = pos - neg;
+      const sum = pos + neg;
+      if (d > 0) word |= 1 << bit;
+      minMargin = Math.min(minMargin, Math.abs(d) / base);
+      mismatch += Math.abs(sum - both) / base;
+    }
+    mismatch /= plan.totalBits;
+    const k = decodeWord(word, plan.bits);
+    if (k === null || minMargin < minConf || mismatch > maxMismatch) {
+      rejected++;
+      continue;
+    }
+    const index = k * plan.passes + frames.pass;
     if (index >= plan.ledCount) {
       rejected++;
       continue;
@@ -207,7 +357,8 @@ export function decodePass(plan: ScanPlan, frames: PassFrames, opts: DecodeOptio
     if (!prev || prev.strength < led.strength) byIndex.set(index, led);
     if (prev) rejected++;
   }
-  return { leds: [...byIndex.values()], rejected };
+  const bounds = blobs.length ? { x: Math.floor(x0), y: Math.floor(y0), width: Math.ceil(x1 - x0) + 1, height: Math.ceil(y1 - y0) + 1 } : null;
+  return { leds: [...byIndex.values()], rejected, candidates: blobs.length, bounds };
 }
 
 export interface StripRange {
@@ -313,6 +464,53 @@ function interpolate(i: number, seen: number[], found: Map<number, { x: number; 
 }
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
+// ---------- camera timing ----------
+
+/**
+ * How much brighter `im` is than `base`: the sum of per-pixel differences above `floor`.
+ * Used to see when a change in the lights has reached the camera.
+ */
+export function brightening(im: GrayImage, base: GrayImage, floor = 16): number {
+  let s = 0;
+  for (let i = 0; i < im.data.length; i++) {
+    const d = im.data[i] - base.data[i] - floor;
+    if (d > 0) s += d;
+  }
+  return s;
+}
+
+export interface TimedScore {
+  /** ms since the change was requested; the first sample is taken just before (t = 0). */
+  t: number;
+  score: number;
+}
+
+/**
+ * When a change in the lights (dark to lit if `rising`, else lit to dark) had fully reached the
+ * camera, from `brightening` scores sampled before and after asking for it. Phones deliver video
+ * late, more so in the dark, so a fixed wait reads frames that still show the previous pattern.
+ * Returns null if the scores never changed clearly, i.e. the camera cannot see the lights.
+ */
+export function settleTime(samples: TimedScore[], rising: boolean, minChange = 500): number | null {
+  if (samples.length < 4) return null;
+  const head = samples[0].score;
+  // The settled level: median of the last third, so one bright or dark frame does not move it.
+  const late = samples
+    .slice(-Math.max(3, Math.floor(samples.length / 3)))
+    .map((s) => s.score)
+    .sort((a, b) => a - b);
+  const tail = late[late.length >> 1];
+  const change = rising ? tail - head : head - tail;
+  if (change < Math.max(minChange, rising ? head : tail)) return null;
+  // Halfway: when the change arrived. Frame-to-frame brightness jitter rarely crosses it again.
+  const target = (head + tail) / 2;
+  let last = 0;
+  samples.forEach((s, i) => {
+    if (rising ? s.score < target : s.score > target) last = i;
+  });
+  return samples[Math.min(samples.length - 1, last + 1)].t;
+}
 
 /** Convert RGBA camera pixels to luma, optionally downscaled by an integer factor. */
 export function rgbaToGray(rgba: Uint8ClampedArray, width: number, height: number, scale = 1): GrayImage {
