@@ -3,7 +3,7 @@
 // row. The renderer takes "an array of RGB values per frame" from any source: the live peek
 // at WLED, or a local simulation (later: WLED's own effects compiled to WebAssembly).
 
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { MapPoint, Roofline } from '@roofline/shared';
 
 export type FrameSource = (t: number) => Uint8Array | null;
@@ -49,6 +49,48 @@ export function layoutPoints(rooflines: Roofline[], ledCount: number, points: Ma
   return out;
 }
 
+/** Part of the photo shown, as fractions of its width and height. */
+export interface ViewBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * The part of the photo worth showing: the lights plus a margin, widened or heightened to a
+ * landscape shape between 1.25:1 and 2.4:1, never past the photo's edges. A phone held upright
+ * takes a tall photo with the house as a band across the middle; shown whole, the house is small,
+ * and squeezed into a wide box, it is stretched.
+ */
+export function viewBox(points: Array<{ x: number; y: number } | null>, photoW: number, photoH: number): ViewBox {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const p of points) {
+    if (!p) continue;
+    x0 = Math.min(x0, p.x * photoW);
+    y0 = Math.min(y0, p.y * photoH);
+    x1 = Math.max(x1, p.x * photoW);
+    y1 = Math.max(y1, p.y * photoH);
+  }
+  if (!Number.isFinite(x0)) return { x: 0, y: 0, w: 1, h: 1 };
+  const margin = Math.max(24, 0.1 * Math.max(x1 - x0, y1 - y0));
+  let w = Math.min(photoW, x1 - x0 + 2 * margin);
+  let h = Math.min(photoH, y1 - y0 + 2 * margin);
+  // Landscape between 1.25:1 and 2.4:1, as far as the photo allows.
+  if (w / h < 1.25) w = Math.min(photoW, h * 1.25);
+  if (w / h < 1.25) h = w / 1.25;
+  if (w / h > 2.4) h = Math.min(photoH, w / 2.4);
+  if (w / h > 2.4) w = h * 2.4;
+  const cx = (x0 + x1) / 2;
+  const cy = (y0 + y1) / 2;
+  const x = Math.max(0, Math.min(photoW - w, cx - w / 2));
+  const y = Math.max(0, Math.min(photoH - h, cy - h / 2));
+  return { x: x / photoW, y: y / photoH, w: w / photoW, h: h / photoH };
+}
+
 function drawSilhouette(ctx: CanvasRenderingContext2D, w: number, h: number) {
   const sx = w / 100;
   const sy = h / 50;
@@ -83,6 +125,21 @@ export function House(props: HouseProps) {
   propsRef.current = props;
   const photoRef = useRef<HTMLImageElement | null>(null);
   const photoUrl = props.photo?.url ?? null;
+  // Photo size in pixels; without a photo, the 2:1 stand-in drawing.
+  const pw = props.photo?.width ?? 2;
+  const ph = props.photo?.height ?? 1;
+  // Crop to the lights on a photo. Worked out once per photo and set of points, not on every
+  // drag on the map page, so the view does not move under a finger.
+  const pointCount = props.points?.length ?? 0;
+  const view = useMemo(
+    () => (props.photo && props.points?.length ? viewBox(layoutPoints(props.rooflines, props.ledCount, props.points), pw, ph) : { x: 0, y: 0, w: 1, h: 1 }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [photoUrl, pw, ph, pointCount, props.ledCount],
+  );
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const sizeRef = useRef({ pw, ph });
+  sizeRef.current = { pw, ph };
 
   useEffect(() => {
     if (!photoUrl) {
@@ -110,7 +167,7 @@ export function House(props: HouseProps) {
     let lastRooflines: unknown = undefined;
     let lastCount = -1;
     let layout: ReturnType<typeof layoutPoints> = [];
-    let medianStep = 0.01; // typical distance between neighbouring LEDs (fraction of width)
+    let medianStep = 0.01; // typical distance between neighbouring LEDs, in photo pixels
     let rooflineOf: Int16Array = new Int16Array(0);
 
     const sprite = (r: number, g: number, b: number, radius: number) => {
@@ -156,14 +213,15 @@ export function House(props: HouseProps) {
         lastRooflines = p.rooflines;
         lastCount = p.ledCount;
         layout = layoutPoints(p.rooflines, p.ledCount, p.points);
+        const { pw: sw, ph: sh } = sizeRef.current;
         const steps: number[] = [];
         for (let i = 1; i < layout.length; i++) {
           const a = layout[i - 1];
           const b = layout[i];
-          if (a && b) steps.push(Math.hypot(a.x - b.x, (a.y - b.y) / 2));
+          if (a && b) steps.push(Math.hypot((a.x - b.x) * sw, (a.y - b.y) * sh));
         }
         steps.sort((x, y) => x - y);
-        medianStep = Math.max(1e-4, steps[Math.floor(steps.length / 2)] ?? 0.01);
+        medianStep = Math.max(1e-4 * sw, steps[Math.floor(steps.length / 2)] ?? 0.01 * sw);
         rooflineOf = new Int16Array(p.ledCount).fill(-1);
         const ordered = [...p.rooflines].sort((a, b) => a.order - b.order);
         ordered.forEach((r, i) => {
@@ -171,11 +229,17 @@ export function House(props: HouseProps) {
         });
       }
 
+      // Photo coordinates (0..1) to canvas pixels, through the crop.
+      const v = viewRef.current;
+      const X = (x: number) => ((x - v.x) / v.w) * W;
+      const Y = (y: number) => ((y - v.y) / v.h) * H;
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
       const photo = photoRef.current;
       if (photo) {
-        ctx.drawImage(photo, 0, 0, W, H);
+        const iw = photo.naturalWidth;
+        const ih = photo.naturalHeight;
+        ctx.drawImage(photo, v.x * iw, v.y * ih, v.w * iw, v.h * ih, 0, 0, W, H);
         if (p.mode === 'map') {
           ctx.fillStyle = 'rgba(11,14,19,0.35)';
           ctx.fillRect(0, 0, W, H);
@@ -196,7 +260,7 @@ export function House(props: HouseProps) {
           ctx.fillStyle = pt.estimated ? '#FF6B6B' : ROOFLINE_MAP_COLORS[Math.max(0, rooflineOf[i]) % ROOFLINE_MAP_COLORS.length];
           ctx.globalAlpha = p.highlight && p.highlight.size && !hl ? 0.45 : 1;
           ctx.beginPath();
-          ctx.arc(pt.x * W, pt.y * H, hl ? r * 1.8 : r, 0, Math.PI * 2);
+          ctx.arc(X(pt.x), Y(pt.y), hl ? r * 1.8 : r, 0, Math.PI * 2);
           ctx.fill();
         }
         ctx.globalAlpha = 1;
@@ -213,7 +277,7 @@ export function House(props: HouseProps) {
       ctx.globalCompositeOperation = 'lighter';
       // Overlapping glows add up. Along a strip about 2r/d sprites cover each point, each
       // contributing ~35 % of its peak, so scale alpha to keep the summed light near the LED colour.
-      const overlap = (2 * radius) / Math.max(0.5, medianStep * W);
+      const overlap = (2 * radius) / Math.max(0.5, (medianStep * W) / (v.w * sizeRef.current.pw));
       const densityAlpha = Math.max(0.08, Math.min(0.9, 1.6 / Math.max(1, overlap * 0.7)));
       ctx.globalAlpha = densityAlpha * (p.dim ? 0.5 : 1);
       for (let i = 0; i < n; i++) {
@@ -231,12 +295,12 @@ export function House(props: HouseProps) {
           // Unlit bulb: a faint dot so the strip is still visible.
           ctx.globalCompositeOperation = 'source-over';
           ctx.fillStyle = 'rgba(57,66,79,0.55)';
-          ctx.fillRect(pt.x * W - 1, pt.y * H - 1, 2 * dpr, 2 * dpr);
+          ctx.fillRect(X(pt.x) - 1, Y(pt.y) - 1, 2 * dpr, 2 * dpr);
           ctx.globalCompositeOperation = 'lighter';
           continue;
         }
         const s = sprite(r, g, b, radius);
-        ctx.drawImage(s, pt.x * W - radius, pt.y * H - radius);
+        ctx.drawImage(s, X(pt.x) - radius, Y(pt.y) - radius);
       }
       // Bulb cores: drawn opaque (not additive) so a lone bright LED stays visible while
       // dense runs cannot add up past their real colour.
@@ -252,7 +316,7 @@ export function House(props: HouseProps) {
           const b = frame[i * 3 + 2];
           if (r + g + b < 6) continue;
           ctx.fillStyle = `rgb(${r},${g},${b})`;
-          ctx.fillRect(pt.x * W - core / 2, pt.y * H - core / 2, core, core);
+          ctx.fillRect(X(pt.x) - core / 2, Y(pt.y) - core / 2, core, core);
         }
       }
       ctx.globalAlpha = 1;
@@ -263,9 +327,11 @@ export function House(props: HouseProps) {
 
   useEffect(() => {
     const canvas = canvasRef.current!;
+    // Pointer positions go out in photo coordinates (0..1), like the points.
     const rel = (e: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
-      return [(e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height] as const;
+      const v = viewRef.current;
+      return [v.x + ((e.clientX - rect.left) / rect.width) * v.w, v.y + ((e.clientY - rect.top) / rect.height) * v.h] as const;
     };
     const down = (e: PointerEvent) => {
       if (!propsRef.current.onPointer) return;
@@ -293,12 +359,13 @@ export function House(props: HouseProps) {
     };
   }, []);
 
-  const aspect = props.photo ? `${props.photo.width} / ${props.photo.height}` : '2 / 1';
+  // The box keeps the crop's shape; a height limit narrows it instead of stretching the picture.
+  const aspect = (view.w * pw) / (view.h * ph);
   return (
     <div
       ref={wrapRef}
       className={`house ${props.className ?? ''}`}
-      style={{ aspectRatio: aspect, maxHeight: props.maxHeight }}
+      style={{ aspectRatio: String(aspect), width: props.maxHeight ? `min(100%, ${Math.round(props.maxHeight * aspect)}px)` : undefined, marginInline: 'auto' }}
       role="img"
       aria-label={props.ariaLabel ?? 'Preview of the lights on the house'}
     >
