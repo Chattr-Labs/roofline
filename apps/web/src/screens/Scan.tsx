@@ -3,7 +3,7 @@
 // each pass as soon as its frames are in; step 3 is the map review screen.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import {
   Aligner,
   applyWarp,
@@ -11,9 +11,11 @@ import {
   brightening,
   decodePass,
   makeScanPlan,
+  mergeScan,
   settleTime,
   type DecodedLed,
   type GrayImage,
+  type MapPoint,
   type PassFrames,
   type ScanPlan,
   type TimedScore,
@@ -22,6 +24,7 @@ import {
 import { request, useSnap, useStore } from '../store.tsx';
 import { Segmented } from '../components/common.tsx';
 import {
+  SCAN_BASE_KEY,
   SCAN_RESULT_KEY,
   cameraAvailable,
   cameraGrabber,
@@ -45,6 +48,8 @@ export function Scan() {
   const snap = useSnap();
   const { showError } = useStore();
   const navigate = useNavigate();
+  // Scanning from another spot adds lights the map only estimated; the photo and the rest stay.
+  const adding = new URLSearchParams(useLocation().search).get('add') === '1';
   const cam = cameraAvailable();
   const mock = snap.controller.mock;
   const [source, setSource] = useState<Source>(cam.ok && !mock ? 'camera' : mock ? 'simulated' : 'camera');
@@ -199,10 +204,23 @@ export function Scan() {
       const plan: ScanPlan = makeScanPlan(info.ledCount, info.passes);
       debug.plan = { ledCount: plan.ledCount, passes: plan.passes, bits: plan.bits, totalBits: plan.totalBits, frames: plan.frames.length };
 
-      // Background photo with every light dark.
+      // The map this scan adds to: the one being reviewed, else the saved one.
+      let base: MapPoint[] = [];
+      if (adding) {
+        try {
+          base = JSON.parse(sessionStorage.getItem(SCAN_BASE_KEY) ?? 'null') ?? [];
+        } catch {
+          base = [];
+        }
+        if (!base.length) base = (await request<{ points: MapPoint[] }>('GET', '/api/map')).points;
+        if (!base.some((p) => !p.estimated)) throw new Error('There is no scan to add to yet. Scan the house first.');
+      }
+      debug.adding = adding;
+
+      // Background photo with every light dark (kept only for a first scan).
       await request('POST', '/api/scan/frame', { frame: -1 });
       await sleep(grabber.kind === 'camera' ? 600 : 60);
-      const photo = await grabber.photo();
+      const photo = adding ? null : await grabber.photo();
 
       // Time the camera: blink some lights and see when each change shows up. Phones deliver video
       // late, more so in the dark, and a frame read too early still shows the previous pattern.
@@ -300,25 +318,34 @@ export function Scan() {
       if (cancelRef.current) throw new Cancelled();
       setPhase('finishing');
       await request('POST', '/api/scan/stop');
-      const map = assembleMap(
-        leds,
-        size.width,
-        size.height,
-        byStart.map((r) => ({ start: r.start, count: r.count })),
-      );
+      const strips = byStart.map((r) => ({ start: r.start, count: r.count }));
       debug.frame = size;
-      debug.result = { seen: map.seen, estimated: map.estimated.length, outliers: map.outliers.length };
-      const stored: StoredScanResult = {
-        points: map.points,
-        estimated: map.estimated,
-        outliers: map.outliers,
-        seen: map.seen,
-        width: size.width,
-        height: size.height,
-      };
+      let stored: StoredScanResult;
+      if (adding) {
+        debug.decoded = leds.length;
+        const merged = mergeScan(base, leds, size.width, size.height, strips);
+        debug.result = { seen: merged.seen, estimated: merged.estimated.length, outliers: merged.outliers.length, added: merged.added.length, common: merged.common };
+        stored = {
+          points: merged.points,
+          estimated: merged.estimated,
+          outliers: merged.outliers,
+          seen: merged.seen,
+          width: size.width,
+          height: size.height,
+          added: merged.added.length,
+          common: merged.common,
+        };
+      } else {
+        const map = assembleMap(leds, size.width, size.height, strips);
+        debug.result = { seen: map.seen, estimated: map.estimated.length, outliers: map.outliers.length };
+        stored = { points: map.points, estimated: map.estimated, outliers: map.outliers, seen: map.seen, width: size.width, height: size.height };
+      }
       sessionStorage.setItem(SCAN_RESULT_KEY, JSON.stringify(stored));
-      const up = await fetch(`/api/photo?w=${photo.width}&h=${photo.height}`, { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: photo.blob });
-      if (!up.ok) showError('The background photo could not be saved.');
+      sessionStorage.removeItem(SCAN_BASE_KEY);
+      if (photo) {
+        const up = await fetch(`/api/photo?w=${photo.width}&h=${photo.height}`, { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: photo.blob });
+        if (!up.ok) showError('The background photo could not be saved.');
+      }
       // Frames go up during the scan; give the last ones a moment.
       await Promise.race([uploads, sleep(15_000)]);
       // Only take the user to the review if they are still on this page.
@@ -374,7 +401,7 @@ export function Scan() {
     <div className="phone">
       <div className="stack" style={{ gap: 6 }}>
         <span className="step">{scanning ? 'Step 2 of 3' : 'Step 1 of 3'}</span>
-        <h1 style={{ fontSize: 26 }}>{scanning ? 'Scanning your rooflines' : 'Set up the camera'}</h1>
+        <h1 style={{ fontSize: 26 }}>{scanning ? 'Scanning your rooflines' : adding ? 'Scan from another spot' : 'Set up the camera'}</h1>
       </div>
       {!scanning && mock ? (
         <Segmented<Source>
@@ -432,11 +459,17 @@ export function Scan() {
               'The lights blink in a pattern so the camera can tell each one apart.',
               'Lights hidden behind a gable or tree are filled in from their neighbors.',
             ]
-          : [
-              'Wait until after dark. Stand across the street so the whole house fits in the picture.',
-              'Keep the phone still. A tripod, a fence post or the car roof all work.',
-              'The lights go dark for a photo of the house, then blink in patterns for a minute or two.',
-            ]
+          : adding
+            ? [
+                'Stand where you can see the lights that were hidden, with most of the other lights still in the picture: lights seen from both spots line the two scans up.',
+                'Keep the phone still. A tripod, a fence post or the car roof all work.',
+                'Your house photo stays as it is. Lights already on the map keep their places.',
+              ]
+            : [
+                'Wait until after dark. Stand across the street so the whole house fits in the picture.',
+                'Keep the phone still. A tripod, a fence post or the car roof all work.',
+                'The lights go dark for a photo of the house, then blink in patterns for a minute or two.',
+              ]
         ).map((tip, i) => (
           <div className="tip" key={i}>
             <b>{i + 1}</b>

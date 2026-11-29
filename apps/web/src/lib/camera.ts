@@ -209,6 +209,8 @@ export function drawGray(canvas: HTMLCanvasElement, im: GrayImage) {
 }
 
 export const SCAN_RESULT_KEY = 'roofline-scan-result';
+/** The map a scan from another spot adds to (the one on the review screen, saved or not). */
+export const SCAN_BASE_KEY = 'roofline-scan-base';
 
 export interface StoredScanResult {
   points: Array<{ index: number; x: number; y: number; estimated: boolean }>;
@@ -217,4 +219,7 @@ export interface StoredScanResult {
   seen: number;
   width: number;
   height: number;
+  /** A scan from another spot: lights it placed that were only estimated, and lights seen from both. */
+  added?: number;
+  common?: number;
 }

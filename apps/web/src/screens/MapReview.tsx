@@ -8,7 +8,7 @@ import { request, useSnap, useStore } from '../store.tsx';
 import { Segmented, useMapData } from '../components/common.tsx';
 import { House, ROOFLINE_MAP_COLORS } from '../components/House.tsx';
 import { totalLeds } from '../lib/preview.ts';
-import { SCAN_RESULT_KEY, type StoredScanResult } from '../lib/camera.ts';
+import { SCAN_BASE_KEY, SCAN_RESULT_KEY, type StoredScanResult } from '../lib/camera.ts';
 
 type Mode = 'nudge' | 'section';
 
@@ -189,7 +189,9 @@ export function MapReview() {
         </div>
         {scan && (
           <p className="hint" style={{ fontSize: 14 }}>
-            Found {scan.seen} of {pts.length} lights.
+            {scan.added !== undefined
+              ? `Placed ${scan.added} more ${scan.added === 1 ? 'light' : 'lights'} from the second spot (${scan.common} seen from both lined the scans up). ${scan.seen} of ${pts.length} lights are now placed from a scan.`
+              : `Found ${scan.seen} of ${pts.length} lights.`}
             {scan.outliers.length > 0 && ` ${scan.outliers.length} stray reading${scan.outliers.length === 1 ? ' was' : 's were'} ignored.`}
           </p>
         )}
@@ -275,9 +277,16 @@ export function MapReview() {
             </h2>
             <p style={{ margin: 0, color: '#D7C3C3', fontSize: 14, lineHeight: 1.5 }}>
               {estimated.length === 1 ? 'A light' : 'Some lights'} {unseenWhere} {estimated.length === 1 ? 'was' : 'were'} hidden from the camera. Their positions are estimated from the lights on either side.
+              Scan again from a spot where you can see them to place them properly; your photo and the other lights stay as they are.
             </p>
-            <button className="btn sm danger" disabled title="Coming later">
-              Rescan from another spot (coming later)
+            <button
+              className="btn sm danger"
+              onClick={() => {
+                sessionStorage.setItem(SCAN_BASE_KEY, JSON.stringify(pts));
+                navigate('/scan?add=1');
+              }}
+            >
+              Rescan from another spot
             </button>
           </section>
         )}

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   Aligner,
   CHECK_BITS,
+  MIN_COMMON_LIGHTS,
+  mergeScan,
   applyWarp,
   assembleMap,
   renderLit,
@@ -309,4 +311,72 @@ describe('lining frames up', () => {
     // couple of pixels; a wrong index would be a whole gap between lights away.
     expect(withAlign.filter((l) => Math.hypot(l.x - truth[l.index].x, l.y - truth[l.index].y) > 3)).toEqual([]);
   }, 20_000);
+});
+
+describe('adding a scan from another spot', () => {
+  const W = 480;
+  const H = 240;
+  const truth = sampleHousePositions([120, 90], W, H).map((p) => ({ x: p.x / W, y: p.y / H }));
+  const strips = [
+    { start: 0, count: 120 },
+    { start: 120, count: 90 },
+  ];
+  // The second spot: off to the side and further back, so the house is in perspective, and the
+  // upper roofline (further from the street) shifts against the lower one.
+  const W2 = 640;
+  const H2 = 360;
+  const view2 = (i: number) => {
+    const p = truth[i];
+    const x = p.x + (i >= 120 ? 0.03 : 0);
+    const w = 0.15 * x + 1;
+    return { x: ((1.1 * x + 0.05 * p.y + 0.02) / w) * W2 * 0.8, y: ((0.02 * x + 1.05 * p.y - 0.03) / w + 0.1) * H2 };
+  };
+  const led = (i: number, p: { x: number; y: number }): DecodedLed => ({ index: i, x: p.x, y: p.y, strength: 1, confidence: 1 });
+  const range = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, k) => a + k);
+  const hidden1 = new Set([...range(40, 55), ...range(150, 160)]);
+  const hidden2 = new Set(range(100, 110));
+  const base = assembleMap(
+    truth.flatMap((p, i) => (hidden1.has(i) ? [] : [led(i, { x: p.x * W, y: p.y * H })])),
+    W,
+    H,
+    strips,
+  ).points;
+
+  it('places lights the first scan missed, on the first scan\'s photo', () => {
+    const leds2 = truth.flatMap((_, i) => (hidden2.has(i) ? [] : [led(i, view2(i))]));
+    const m = mergeScan(base, leds2, W2, H2, strips);
+    expect(m.added).toEqual([...hidden1].sort((a, b) => a - b));
+    expect(m.estimated).toEqual([]);
+    for (const i of [...hidden1].sort((a, b) => a - b)) {
+      const p = m.points.find((q) => q.index === i)!;
+      // Within a pixel or so of where the light really is in the first photo.
+      expect(Math.hypot((p.x - truth[i].x) * W, (p.y - truth[i].y) * H)).toBeLessThan(1.5);
+    }
+    // Lights the first scan saw stay exactly where they were.
+    for (const p of base.filter((q) => !q.estimated)) expect(m.points.find((q) => q.index === p.index)).toEqual(p);
+  });
+
+  it('copes with the usual half-pixel jitter in decoded positions', () => {
+    const rand = makeRand(3);
+    const jitter = (p: { x: number; y: number }) => ({ x: p.x + (rand() - 0.5), y: p.y + (rand() - 0.5) });
+    const leds2 = truth.flatMap((_, i) => (hidden2.has(i) ? [] : [led(i, jitter(view2(i)))]));
+    const m = mergeScan(base, leds2, W2, H2, strips);
+    expect(m.added).toHaveLength(hidden1.size);
+    for (const i of hidden1) {
+      const p = m.points.find((q) => q.index === i)!;
+      expect(Math.hypot((p.x - truth[i].x) * W, (p.y - truth[i].y) * H)).toBeLessThan(2.5);
+    }
+  });
+
+  it('ignores a stray reading in the new scan', () => {
+    const leds2 = truth.flatMap((_, i) => (hidden2.has(i) ? [] : [led(i, i === 45 ? { x: 30, y: 340 } : view2(i))]));
+    const m = mergeScan(base, leds2, W2, H2, strips);
+    expect(m.added).not.toContain(45);
+    expect(m.estimated).toContain(45);
+  });
+
+  it('refuses when too few lights were seen from both spots', () => {
+    const leds2 = range(40, 40 + MIN_COMMON_LIGHTS - 2).map((i) => led(i, view2(i)));
+    expect(() => mergeScan(base, leds2, W2, H2, strips)).toThrow(/too few to line the scans up/);
+  });
 });

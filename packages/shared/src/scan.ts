@@ -390,7 +390,16 @@ export function assembleMap(
 ): ScanResult {
   const found = new Map<number, { x: number; y: number }>();
   for (const l of leds) found.set(l.index, { x: l.x / width, y: l.y / height });
+  const outliers = stripOutliers(found, strips, outlierFactor);
+  for (const o of outliers) found.delete(o);
+  const { points, estimated } = fillStrips(found, strips);
+  return { points, seen: points.length - estimated.length, estimated, outliers, rejectedBlobs };
+}
 
+type Pos = { x: number; y: number };
+
+/** Points far from both their strip neighbours (relative to the strip's usual spacing). Only `only` are judged, if given. */
+function stripOutliers(found: Map<number, Pos>, strips: StripRange[], factor: number, only?: Set<number>): number[] {
   const outliers: number[] = [];
   for (const s of strips) {
     const idx = [...found.keys()].filter((i) => i >= s.start && i < s.start + s.count).sort((a, b) => a - b);
@@ -403,17 +412,21 @@ export function assembleMap(
     }
     const median = [...steps].sort((a, b) => a - b)[Math.floor(steps.length / 2)] || 1e-3;
     for (let k = 0; k < idx.length; k++) {
+      if (only && !only.has(idx[k])) continue;
       const p = found.get(idx[k])!;
       const near = (j: number) => {
         if (j < 0 || j >= idx.length) return Infinity;
         const q = found.get(idx[j])!;
         return Math.hypot(p.x - q.x, p.y - q.y) / (Math.abs(idx[j] - idx[k]) * median);
       };
-      if (Math.min(near(k - 1), near(k + 1)) > outlierFactor) outliers.push(idx[k]);
+      if (Math.min(near(k - 1), near(k + 1)) > factor) outliers.push(idx[k]);
     }
   }
-  for (const o of outliers) found.delete(o);
+  return outliers;
+}
 
+/** Every LED of every strip: found ones as they are, the rest interpolated and marked estimated. */
+function fillStrips(found: Map<number, Pos>, strips: StripRange[]): { points: MapPoint[]; estimated: number[] } {
   const points: MapPoint[] = [];
   const estimated: number[] = [];
   for (const s of strips) {
@@ -429,10 +442,10 @@ export function assembleMap(
       points.push({ index: i, ...interpolate(i, seenIdx, found, s), estimated: true });
     }
   }
-  return { points, seen: points.length - estimated.length, estimated, outliers, rejectedBlobs };
+  return { points, estimated };
 }
 
-function interpolate(i: number, seen: number[], found: Map<number, { x: number; y: number }>, s: StripRange) {
+function interpolate(i: number, seen: number[], found: Map<number, Pos>, s: StripRange) {
   if (seen.length === 0) {
     // Nothing seen on this strip: lay it out as a straight row so the preview still works.
     const t = s.count > 1 ? (i - s.start) / (s.count - 1) : 0.5;
@@ -461,6 +474,108 @@ function interpolate(i: number, seen: number[], found: Map<number, { x: number; 
   const step = { x: (a.x - b.x) / (k0 - k1), y: (a.y - b.y) / (k0 - k1) };
   const d = i - k0;
   return { x: clamp01(a.x + step.x * d), y: clamp01(a.y + step.y * d) };
+}
+
+export interface MergeResult extends ScanResult {
+  /** Lights placed from the new scan that the map had only estimated. */
+  added: number[];
+  /** Lights seen in both, which line the scans up. */
+  common: number;
+}
+
+/** Fewest lights seen from both spots for a merge. */
+export const MIN_COMMON_LIGHTS = 8;
+
+/**
+ * Add a scan taken from another spot to an existing map. The map's photo and points stay as they
+ * are; lights the map only estimated, but which the new scan saw, are placed on the map's photo.
+ *
+ * No image matching is needed: a light seen in both scans is the same light, so those lights pair
+ * the two views up. Each newly seen light is carried over through a transform fitted to the
+ * shared lights nearest it, which follows the change of viewpoint locally (a porch roof sits at a
+ * different depth than a gable). Throws if too few lights were seen from both spots.
+ */
+export function mergeScan(base: MapPoint[], leds: DecodedLed[], width: number, height: number, strips: StripRange[], outlierFactor = 6): MergeResult {
+  const known = new Map<number, Pos>();
+  for (const p of base) if (!p.estimated) known.set(p.index, { x: p.x, y: p.y });
+  // The new scan on its own first, so stray readings in it do not pair anything up.
+  const fresh = new Map<number, Pos>();
+  for (const l of leds) fresh.set(l.index, { x: l.x / width, y: l.y / height });
+  const freshOutliers = stripOutliers(fresh, strips, outlierFactor);
+  for (const o of freshOutliers) fresh.delete(o);
+
+  const pairs = [...fresh].filter(([i]) => known.has(i)).map(([i, from]) => ({ from, to: known.get(i)! }));
+  if (pairs.length < MIN_COMMON_LIGHTS) {
+    throw new Error(`Only ${pairs.length} lights were seen from both spots, too few to line the scans up. Keep more of the lights from the first scan in view.`);
+  }
+  const found = new Map(known);
+  const added = new Set<number>();
+  for (const [i, p] of fresh) {
+    if (known.has(i)) continue;
+    const q = carryOver(p, pairs);
+    if (q) {
+      found.set(i, q);
+      added.add(i);
+    }
+  }
+  // A carried-over light far from its neighbours on the strip is dropped again.
+  const outliers = stripOutliers(found, strips, outlierFactor, added);
+  for (const o of outliers) {
+    found.delete(o);
+    added.delete(o);
+  }
+  const { points, estimated } = fillStrips(found, strips);
+  return {
+    points,
+    seen: points.length - estimated.length,
+    estimated,
+    outliers: [...freshOutliers, ...outliers],
+    rejectedBlobs: 0,
+    added: [...added].sort((a, b) => a - b),
+    common: pairs.length,
+  };
+}
+
+/**
+ * Position of `p` (new view) on the map, from the shared lights nearest it. The fit is an affine,
+ * pulled toward the best scale-and-turn in any direction the neighbours do not spread out in: a
+ * run of lights along one roofline cannot fix an affine sideways, but lights around a corner can,
+ * and there perspective needs it.
+ */
+function carryOver(p: Pos, pairs: Array<{ from: Pos; to: Pos }>, k = 16): Pos | null {
+  const near = pairs
+    .map((pr) => ({ ...pr, d: Math.hypot(pr.from.x - p.x, pr.from.y - p.y) }))
+    .sort((a, b) => a.d - b.d)
+    .slice(0, k);
+  if (near.length < 2) return null;
+  let fx = 0, fy = 0, tx = 0, ty = 0;
+  for (const n of near) {
+    fx += n.from.x; fy += n.from.y; tx += n.to.x; ty += n.to.y;
+  }
+  fx /= near.length; fy /= near.length; tx /= near.length; ty /= near.length;
+  let sxx = 0, sxy = 0, syy = 0;
+  let xx = 0, xy = 0, yx = 0, yy = 0; // sums of (from offset) * (to offset), output x then y
+  let num1 = 0, num2 = 0;
+  for (const n of near) {
+    const ax = n.from.x - fx, ay = n.from.y - fy, bx = n.to.x - tx, by = n.to.y - ty;
+    sxx += ax * ax; sxy += ax * ay; syy += ay * ay;
+    xx += ax * bx; xy += ay * bx; yx += ax * by; yy += ay * by;
+    num1 += ax * bx + ay * by;
+    num2 += ax * by - ay * bx;
+  }
+  const tr = sxx + syy;
+  if (tr <= 0) return { x: tx + (p.x - fx), y: ty + (p.y - fy) };
+  // Scale-and-turn [[a, -b], [b, a]], then the affine with that as a prior: (X + λS)(C + λI)^-1.
+  const a = num1 / tr;
+  const b = num2 / tr;
+  const lambda = 0.005 * tr;
+  const det = (sxx + lambda) * (syy + lambda) - sxy * sxy;
+  const row = (r0: number, r1: number) => [(r0 * (syy + lambda) - r1 * sxy) / det, (r1 * (sxx + lambda) - r0 * sxy) / det];
+  const [m00, m01] = row(xx + lambda * a, xy - lambda * b);
+  const [m10, m11] = row(yx + lambda * b, yy + lambda * a);
+  const px = p.x - fx;
+  const py = p.y - fy;
+  return { x: tx + m00 * px + m01 * py, y: ty + m10 * px + m11 * py };
 }
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
