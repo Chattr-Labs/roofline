@@ -276,3 +276,69 @@ describe('sections with their own look', () => {
     expect(state.seg.filter((s) => 'fx' in s)).toHaveLength(2);
   });
 });
+
+describe('grouping, spacing and offset', () => {
+  const segsOf = (state: { seg: unknown[] }) => state.seg.filter((s) => typeof s === 'object' && s !== null && 'fx' in s) as WledSegmentOut[];
+
+  it('sends one light per pixel by default', () => {
+    const { state } = compileState({ ...base, segments: { upper: chase, lower: warm } });
+    expect(segsOf(state).map((s) => [s.grp, s.spc, s.of])).toEqual([
+      [1, 0, 0],
+      [1, 0, 0],
+    ]);
+  });
+
+  it("sends the look's values, clamped to WLED's ranges", () => {
+    const { state } = compileState({
+      ...base,
+      segments: { lower: defaultSegmentLook({ grp: 3, spc: 2, of: 1 }), upper: defaultSegmentLook({ grp: 300, spc: -4, of: 0 }) },
+    });
+    expect(segsOf(state).map((s) => [s.grp, s.spc, s.of])).toEqual([
+      [3, 2, 1],
+      [255, 0, 0],
+    ]);
+    const zero = compileState({ ...base, segments: { lower: defaultSegmentLook({ grp: 0 }) } });
+    expect(segsOf(zero.state)[0].grp).toBe(1);
+  });
+
+  it('wraps the offset into the segment, the way WLED stores and reports it', () => {
+    const at = (of: number) => segsOf(compileState({ ...base, segments: { lower: defaultSegmentLook({ of }) } }).state)[0].of;
+    // Lower roofline is 442 LEDs.
+    expect(at(-1)).toBe(441);
+    expect(at(450)).toBe(8);
+    expect(at(442)).toBe(0);
+    expect(at(-442)).toBe(0);
+  });
+
+  it('keeps every-third-bulb patterns lined up across a roofline split by sections', () => {
+    const sections = [
+      { id: 'left', rooflineId: 'upper', name: 'Left gable', first: 442, last: 499 },
+      { id: 'peak', rooflineId: 'upper', name: 'Front peak', first: 600, last: 699 },
+    ];
+    const green = defaultSegmentLook({ colors: [[0, 255, 0], [0, 0, 0], [0, 0, 0]] });
+    for (const of of [0, 1]) {
+      const sparse = defaultSegmentLook({ spc: 2, of });
+      const { state } = compileState({ ...base, segments: { upper: sparse, lower: warm }, sections, sectionSegments: { left: green, peak: green } });
+      const upper = segsOf(state).filter((s) => s.n === 'Upper');
+      expect(upper.map((s) => s.start)).toEqual([500, 700]);
+      // A piece lights the LED `of` past its start, then every third one.
+      for (const s of upper) expect((s.start + s.of - 442) % 3).toBe(of);
+    }
+  });
+
+  it('leaves a section with its own look on its own pattern', () => {
+    const sections = [{ id: 'mid', rooflineId: 'lower', name: 'Porch', first: 100, last: 199 }];
+    const { state } = compileState({ ...base, segments: { lower: warm }, sections, sectionSegments: { mid: defaultSegmentLook({ spc: 1 }) } });
+    const porch = segsOf(state).find((s) => s.n === 'Porch')!;
+    expect([porch.grp, porch.spc, porch.of]).toEqual([1, 1, 0]);
+  });
+
+  it('notices grouping changed in the WLED UI', () => {
+    const { state } = compileState({ ...base, segments: { upper: chase, lower: warm } });
+    const segs = segsOf(state).map((s) => ({ ...s }));
+    segs[0].grp = 4;
+    expect(diffAgainstDevice(state, { on: true, bri: state.bri, seg: segs as unknown as Array<Record<string, unknown>> })).toEqual([
+      'Lower: grp is 4, expected 1',
+    ]);
+  });
+});

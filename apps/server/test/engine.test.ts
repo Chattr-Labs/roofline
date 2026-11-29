@@ -156,6 +156,18 @@ describe('looks API', () => {
     expect(seg(0).col).toEqual([[255, 0, 0], [0, 0, 0], [0, 0, 0]]);
     expect(seg(1).col).toEqual([[255, 0, 0], [0, 0, 0], [0, 0, 0]]);
   });
+  it('stores grouping, spacing and offset and sends them to the controller', async () => {
+    const r = await t.api('POST', '/api/looks', {
+      name: 'Every third bulb',
+      segments: { upper: { fx: 0, grp: 1, spc: 2, of: -1 }, lower: { fx: 0 } },
+      sameAs: {},
+    });
+    expect(r.look.segments.upper).toMatchObject({ grp: 1, spc: 2, of: -1 });
+    expect(r.look.segments.lower).toMatchObject({ grp: 1, spc: 0, of: 0 });
+    await t.api('POST', '/api/show', { target: { kind: 'look', id: r.look.id } });
+    const upper = t.mockState().seg.find((s) => s.n === 'Upper')!;
+    expect([upper.grp, upper.spc, upper.of]).toEqual([1, 2, upper.stop - upper.start - 1]);
+  });
 });
 
 describe('rooflines', () => {

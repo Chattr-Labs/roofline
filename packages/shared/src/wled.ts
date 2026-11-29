@@ -69,6 +69,9 @@ export interface WledSegmentIn {
   col: number[][];
   rev?: boolean;
   mi?: boolean;
+  grp?: number;
+  spc?: number;
+  of?: number;
   n?: string;
   [k: string]: unknown;
 }

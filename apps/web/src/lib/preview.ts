@@ -101,7 +101,13 @@ export function simulateFrame(
     if (!seg || !seg.on) continue;
     const colors = seg.colors;
     const stops = segmentStops(seg, ctx);
-    simulateSegment({ fx: seg.fx, sx: seg.sx, ix: seg.ix, colors, stops, bri: seg.bri / 255, on: true, rev: seg.rev }, Math.min(r.count, ledCount - r.start), t, buf, r.start);
+    simulateSegment(
+      { fx: seg.fx, sx: seg.sx, ix: seg.ix, colors, stops, bri: seg.bri / 255, on: true, rev: seg.rev, grp: seg.grp, spc: seg.spc, of: seg.of },
+      Math.min(r.count, ledCount - r.start),
+      t,
+      buf,
+      r.start,
+    );
   }
   return buf;
 }

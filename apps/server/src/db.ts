@@ -12,6 +12,7 @@ import type {
   Runtime,
   ScheduleRule,
   Section,
+  SegmentLook,
   Settings,
 } from '@roofline/shared';
 
@@ -60,6 +61,13 @@ export const DEFAULT_RUNTIME: Runtime = {
   triggers: [],
   powerOverride: null,
 };
+
+/** Looks saved before grouping existed have no grp/spc/of: they were sent as 1, 0, 0. */
+function withGeometry(segs: Record<string, SegmentLook>): Record<string, SegmentLook> {
+  const out: Record<string, SegmentLook> = {};
+  for (const [k, v] of Object.entries(segs)) out[k] = { ...v, grp: v.grp ?? 1, spc: v.spc ?? 0, of: v.of ?? 0 };
+  return out;
+}
 
 export function openDb(path: string) {
   const db = new Database(path);
@@ -193,9 +201,9 @@ export function openDb(path: string) {
       return (db.prepare('SELECT * FROM look ORDER BY ord, name').all() as Array<Record<string, unknown>>).map((r) => ({
         id: String(r.id),
         name: String(r.name),
-        segments: JSON.parse(String(r.segments)),
+        segments: withGeometry(JSON.parse(String(r.segments))),
         sameAs: JSON.parse(String(r.same_as)),
-        sections: JSON.parse(String(r.sections ?? '{}')),
+        sections: withGeometry(JSON.parse(String(r.sections ?? '{}'))),
       }));
     },
     saveLook(l: Look) {

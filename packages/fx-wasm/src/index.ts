@@ -85,12 +85,12 @@ export async function createFxEngine(ledCount: number, opts: { locateFile?: (pat
       const segs = state.seg.filter((s): s is WledSegmentOut => 'fx' in s && s.stop > s.start).slice(0, MAX_SEGMENTS);
       m._fxw_segments(Math.max(1, segs.length));
       if (segs.length === 0) {
-        m._fxw_segment(0, 0, ledCount, 0, 128, 128, 128, 128, 16, 0, 0, 0, 0, 255, 0);
+        m._fxw_segment(0, 0, ledCount, 0, 128, 128, 128, 128, 16, 0, 0, 0, 0, 255, 0, 1, 0, 0);
         return;
       }
       segs.forEach((s, i) => {
         const flags = (s.on ? 1 : 0) | (s.o1 ? 2 : 0) | (s.o2 ? 4 : 0) | (s.o3 ? 8 : 0) | (s.rev ? 16 : 0) | (s.mi ? 32 : 0);
-        m._fxw_segment(i, s.start, s.stop, s.fx, s.sx, s.ix, s.c1, s.c2, s.c3, s.pal, hex(s.col[0]), hex(s.col[1]), hex(s.col[2]), s.bri ?? 255, flags);
+        m._fxw_segment(i, s.start, s.stop, s.fx, s.sx, s.ix, s.c1, s.c2, s.c3, s.pal, hex(s.col[0]), hex(s.col[1]), hex(s.col[2]), s.bri ?? 255, flags, s.grp ?? 1, s.spc ?? 0, s.of ?? 0);
       });
     },
     setCustomPalettes(files) {

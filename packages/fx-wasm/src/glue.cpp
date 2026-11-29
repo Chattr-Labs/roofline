@@ -204,14 +204,21 @@ API void fxw_segments(int n) {
 /**
  * Configure segment `id` exactly like a /json/state "seg" entry. Colors are 0xRRGGBB.
  * flags: bit0 on, bit1 o1, bit2 o2, bit3 o3, bit4 reverse, bit5 mirror.
+ * grp/spc/ofs are grouping, spacing and offset; ofs is already wrapped into 0..len-1.
  */
 API void fxw_segment(int id, int start, int stop, int fx, int sx, int ix, int c1, int c2, int c3, int pal, uint32_t col0, uint32_t col1, uint32_t col2,
-                     int opacity, int flags) {
+                     int opacity, int flags, int grp, int spc, int ofs) {
   if (id < 0 || id >= (int)strip.getSegmentsNum()) return;
   Segment &s = strip.getSegment(id);
   if (stop > (int)g_len) stop = (int)g_len;
   if (start < 0) start = 0;
-  if (s.start != start || s.stop != stop) s.setGeometry(start, stop);
+  if (grp < 1) grp = 1;
+  if (grp > 255) grp = 255;
+  if (spc < 0) spc = 0;
+  if (spc > 255) spc = 255;
+  if (ofs < 0 || ofs >= stop - start) ofs = 0;
+  // setGeometry clears the segment when spacing is set, so only call it on a real change.
+  if (s.start != start || s.stop != stop || s.grouping != grp || s.spacing != spc || s.offset != ofs) s.setGeometry(start, stop, grp, spc, ofs);
   if (s.mode != fx) s.setMode(fx, false);  // never load effect defaults: every value is explicit
   s.speed = sx;
   s.intensity = ix;

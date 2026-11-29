@@ -128,7 +128,7 @@ SQLite, one file in `/data`. JSON columns are fine for nested config.
 | `map_point` | LED index, x, y (0 to 1 relative to the photo), estimated flag |
 | `photo` | file path, width, height, taken at |
 | `palette` | name, color stops, device slot (which WLED custom palette it is synced to) |
-| `look` | name, per-roofline config: effect id, palette or colors, speed, intensity, custom sliders, options; `lower_same_as_upper` |
+| `look` | name, per-roofline config: effect id, palette or colors, speed, intensity, custom sliders, options, grouping / spacing / offset; `lower_same_as_upper` |
 | `playlist` | name, steps (look, duration), order mode, transition, end behavior |
 | `schedule_rule` | priority, target (look or playlist), date range or recurrence, or Home Assistant trigger |
 | `settings` | on/off times, latitude and longitude, time zone, who owns on/off (app or Home Assistant) |
@@ -149,7 +149,8 @@ Confirm every item in this section against the actual controller before relying 
 **Apply a look**: one `POST /json/state` containing everything:
 
 - `on`, `bri`, `transition`.
-- `seg`: one entry per roofline with explicit `id`, `start`, `stop`, `fx`, `sx`, `ix`, custom sliders, options, `pal`, all three `col` slots, `on`, `bri`, `sel`.
+- `seg`: one entry per roofline with explicit `id`, `start`, `stop`, `grp`, `spc`, `of`, `fx`, `sx`, `ix`, custom sliders, options, `pal`, all three `col` slots, `on`, `bri`, `sel`.
+- Grouping (`grp`: lights that act as one pixel), spacing (`spc`: dark lights after each group) and offset (`of`: shift in LEDs) come from the look. WLED stores `of` wrapped into 0..len−1 and reports it that way, so the compiler sends it already wrapped and change detection compares like for like. When sections split a roofline, each piece showing the roofline's look gets its offset adjusted by its distance from the roofline's start (modulo group + gap), so an every-third-bulb look lights the same bulbs on both sides of a section.
 - Any WLED segment with a higher id than Roofline uses is sent with `stop: 0` so it is removed.
 - Never send a preset id. Never rely on "selected" segments.
 
