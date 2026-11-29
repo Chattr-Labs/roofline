@@ -20,6 +20,10 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
+      - name: Dockerfile pins the same WLED commit as the submodule
+        run: |
+          sub=$(git rev-parse HEAD:packages/fx-wasm/wled)
+          grep -q "ARG WLED_COMMIT=$sub" Dockerfile || { echo "Set WLED_COMMIT=$sub in Dockerfile"; exit 1; }
       - run: packages/fx-wasm/build.sh
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
