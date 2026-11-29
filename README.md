@@ -23,7 +23,7 @@ Roofline is not an official WLED product.
 - **Effects** browser with previews that never touch the lights, plus "Try on the real lights"
   for 20 seconds. Previews run WLED's own effect code compiled to WebAssembly, pinned to the
   controller's firmware release. Star your favorite effects to make them easier to find.
-- **Public effect gallery** at <https://chattr-labs.github.io/roofline/>. I was tired of standing
+- **Public effect gallery** at <https://rschuetzler.github.io/roofline/>. I was tired of standing
   in front of my house to figure out what each effect did.
 - **Playlists**: ordered with durations, fade, shuffle, repeat or hold. Run by the server.
 - **Schedule**: date rules by priority (e.g. day after Thanksgiving to Jan 1), Home Assistant
