@@ -45,7 +45,7 @@ The fix is architectural, not cosmetic: **the app is the source of truth, and ev
 
 ## 3. Design reference
 
-The `design/` folder holds the mockups as `.dc.html` files. They are design-canvas source, not runnable app code, but the markup, colors, copy and layout are the spec. Read them before building each screen.
+The `design/` folder holds the mockups as `.dc.html` files. They are design-canvas source, not runnable app code: they need the design tool's runtime (`support.js`, not in this repo), and opened directly in a browser they show unfilled `{{placeholders}}`. The markup, colors, copy and layout are still the spec. `docs/screenshots/` shows the built app. Read them before building each screen.
 
 | File | Screen | Notes |
 | --- | --- | --- |
@@ -339,12 +339,3 @@ Milestones 1 to 6 are v1. Order within v1 can change, but milestone 1 comes firs
 - Describe the project as "a companion app for WLED".
 - Before the public release, introduce it on the WLED Discord and ask the maintainers whether a maintained browser build of the effects would be useful upstream.
 - Package the Home Assistant side for HACS once the MQTT entities have settled.
-
-## 16. Open questions for the owner
-
-1. Which WLED version is the controller on, and is upgrading to 16.0 acceptable?
-2. LED count per roofline, which controller outputs they use, and RGB or RGBW?
-3. Is there an MQTT broker in the Home Assistant setup already?
-4. Should the app or Home Assistant own on/off timing by default?
-5. Final project name and where the repo lives.
-6. Is the TypeScript stack acceptable, or is there a preferred one?

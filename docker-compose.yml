@@ -1,5 +1,5 @@
-# Roofline on the homelab Docker host, behind the shared Traefik router
-# (github.com/rschuetzler/homelab-infra). Deployed as a Portainer stack from this repository.
+# Example deployment behind a shared Traefik router (external "proxy" network and a
+# "lan-only" middleware defined elsewhere), e.g. as a Portainer stack from this repository.
 # Serves https://roofline.${APPS_DOMAIN}, reachable only from the home network and Tailscale.
 #
 # Stack variables: APPS_DOMAIN, WLED_HOST (controller address, or "mock"), TZ, LATITUDE,

@@ -11,6 +11,8 @@ import palColors from '../../../../packages/mock-wled/fixtures/wled-16.0.1/palx-
 const WLED_VERSION = '16.0.1';
 const CARD_LEDS = 48;
 const PAGE = 30; // WLED allows 32 segments: 2 for the house, 30 cards
+const REPO_URL = 'https://github.com/Chattr-Labs/roofline';
+
 // A sample house with two rooflines, like the one Roofline was built for.
 const LOWER = 442;
 const UPPER = 387;
@@ -237,6 +239,7 @@ export function Gallery() {
         <span className="brand">Roofline</span>
         <span className="muted">Effect gallery</span>
         <span className="nav-status">Runs WLED {WLED_VERSION}'s own effect code in your browser</span>
+        <a href={REPO_URL} style={{ fontSize: 13, fontWeight: 500 }}>Roofline on GitHub</a>
       </nav>
       <div className="page gallery-page">
         <main style={{ gap: 18 }}>
@@ -305,7 +308,7 @@ export function Gallery() {
             </div>
           )}
           <p className="hint">
-            Star the effects you use; they stay at the top on this device. Effects marked sound reactive use WLED's simulated sound here. 2D matrix effects are left out. Roofline is a companion app for WLED and is not an official WLED project; WLED is licensed under the EUPL.
+            Star the effects you use; they stay at the top on this device. Effects marked sound reactive use WLED's simulated sound here. 2D matrix effects are left out. <a href={REPO_URL}>Roofline</a> is a self-hosted companion app for WLED and is not an official WLED project; WLED is licensed under the EUPL.
           </p>
         </main>
         <aside>
