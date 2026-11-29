@@ -163,6 +163,20 @@ This compiler (`look + rooflines -> WLED JSON`) is a pure function in `packages/
 4. The live LED stream on `/ws` (send `{"lv":true}`): message format and frame rate on this version.
 5. Realtime pixel control over DDP: packet format, the realtime timeout, and that WLED returns to its previous state afterward.
 
+**Verified on the owner's controller (WLED 16.0.1, QuinLED Dig-Quad, 2026-11-28)**
+
+Read-only checks, recorded as fixtures in `packages/mock-wled/fixtures/wled-16.0.1`; rerun with
+`node scripts/verify-wled.ts <host>`:
+
+- 829 RGB LEDs on two outputs: 0..441 (442 LEDs, segment "Bottom") and 442..828 (387, "Top"). `maxseg` 32.
+- Custom palettes: `paletteN.json` is palette id **200 − N** (palette0 = 200, palette3 = 197); `cpalmax` 129. The owner already has palette0..3 in use by presets, so Roofline appends from slot 4 and never overwrites slots it did not create. WLED stops loading at the first missing file, so slots stay contiguous.
+- Built-in "colors only" palettes: 2 `* Color 1`, 3 `* Colors 1&2`, 4 `* Color Gradient`, 5 `* Colors Only`. Looks of plain colors use 5.
+- `/json/fxdata` format: `sliders;colors;palette;flags;defaults`, e.g. Palette (65) has defaults `ix=112,c1=0,o1=1,o2=0,o3=1`.
+- Live stream on `/ws` after `{"lv":true}`: binary `'L', 1, then RGB triples` (2 + 3 × 829 = 2489 bytes), about 13–15 fps. The same socket pushes the full state JSON on every change, which Roofline uses for change detection.
+- Realtime timeout (`if.live.timeout`) is 25 (2.5 s); scan frames are re-sent every second.
+
+Still to confirm with the write test (`--write`, lights stay off, state restored): that `fx` over the API leaves explicit sliders alone (no `fxdef`), that `stop: 0` removes extra segments, and that an uploaded palette loads without a reboot. All three pass against the mock, which models WLED's documented behavior.
+
 **External changes.** If WLED state differs from what Roofline last sent (someone used the WLED UI or Home Assistant's own WLED integration), show "Changed outside Roofline" with a one-tap re-apply. Do not fight it in a loop.
 
 ## 7. House preview
@@ -274,6 +288,16 @@ services:
 - Run a two-day spike early (in parallel with milestone 2) to learn how much shimming is required. Portability fixes found on the way are good first pull requests to WLED.
 - The effect grid's small animated strips use the same module with a short virtual strip.
 
+**As built (2026-11-28, `packages/fx-wasm`).** `dolevbs/wledStudio` no longer exists, so the approach was worked out from scratch:
+
+- WLED v16.0.1 is a shallow submodule, compiled unmodified. WLED's real `wled.h` is used; missing platform headers are tiny stubs in `shim/`, and `shim/preinclude.h` (force-included) skips networking-only headers by pre-defining their include guards. Build flags mirror the firmware: `ARDUINO_ARCH_ESP32`, `ESP32` and WLED's common `WLED_PS_DONT_REPLACE_FX`.
+- Compiled sources: `FX.cpp`, `FX_fcn.cpp`, `FX_2Dfcn.cpp`, `FXparticleSystem.cpp`, `colors.cpp`, `palettes.cpp`, `wled_math.cpp`, `util.cpp`, `fontmanager.cpp`, `fastled_slim`, TimeLib. `src/glue.cpp` defines the globals WLED expects, a capture `Bus` in place of the LED driver, an in-memory filesystem so WLED's own loader reads custom palettes, and the C API.
+- Interface as planned: `createFxEngine(ledCount)`, `setState()` takes the look compiler's `/json/state` payload, `tick(ms)` returns RGB bytes, plus `effects()` (metadata from the compiled firmware) and `setCustomPalettes()`.
+- Fidelity check: effect names and slider metadata match the controller's `/json/eff` and `/json/fxdata` exactly, except Image (needs WLED's GIF decoder) and Temperature (registered by a usermod). A test checks every effect produces light.
+- Traps found on the way: WLED fills its gamma tables at boot (`calcGammaTable(2.8)`; without it `gamma8inv` is all zeros and some effects are black); a segment's RGB capability is cached and must be refreshed before `setColor()` accepts non-black secondary colors; `setPalette()` ignores a palette that does not exist yet, so segments must be re-sent after palettes load; `constrain()` must return by value (a `decltype` of the conditional returns a dangling reference); ESP32's `size_t` is `unsigned int`, so WLED mixes the two in `min()`/`max()`.
+- WLED allows 32 segments, so the web app shares one strip between all previews on screen (`apps/web/src/lib/fxPreview.ts`) and pages the effect grids. Gamma correction is off in the preview: screens apply their own.
+- Build: `pnpm build:fx` (local `emcc` or the Emscripten 7.0.1 image pinned by digest); about 250 KB of wasm, 110 KB gzipped. The mock controller animates with it too, when built.
+
 ## 13. Milestones
 
 Each milestone ends in something the owner can see and use.
@@ -290,8 +314,11 @@ Each milestone ends in something the owner can see and use.
 | 7 | Playlists | A playlist runs from Tonight, the schedule and Home Assistant |
 | 8 | WebAssembly previews, Effects screen | Effects preview without touching the lights |
 | 9 | Open-source release | README, contributor guide, license, screenshots, tagged release |
+| 10 | Favorite effects | The owner's 10–20 favorite effects appear first in every effect picker (Effects screen, look editor, gallery), synced across devices |
 
-Milestones 1 to 6 are v1. Order within v1 can change, but milestone 1 comes first because everything depends on the look compiler.
+Milestones 1 to 6 are v1. Order within v1 can change, but milestone 1 comes first because everything depends on the look compiler. Milestone 10 was requested by the owner (2026-11-28) to be done after everything else: of 200+ effects only 10–20 get used, so those belong at the top.
+
+**Status (2026-11-28).** Milestones 0–8 and 10 are built and tested against the mock controller; 9 is done except the tagged release. Favorites are stored in settings (`favoriteEffects`), lead every effect list in the app, and are kept per browser in the public gallery. Per-section colors (a goal after v1) are in: a look can give any named section its own look, compiled as extra WLED segments within the roofline (falls back to whole rooflines if the controller's segment limit would be exceeded). Not yet verified on the real lights: the write checks in section 6, an evening test of milestone 1, a phone scan over HTTPS (4) and a real MQTT broker (6). The public effect gallery (`apps/web/gallery.html`) deploys to GitHub Pages from `main`.
 
 ## 14. Working rules for the builder
 

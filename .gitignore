@@ -8,3 +8,6 @@ coverage/
 apps/web/dist/
 test-results/
 roofline-handoff.zip
+.playwright-mcp/
+packages/fx-wasm/build/
+dist-gallery/

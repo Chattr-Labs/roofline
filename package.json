@@ -1,0 +1,26 @@
+{
+  "name": "roofline",
+  "private": true,
+  "type": "module",
+  "license": "EUPL-1.2",
+  "scripts": {
+    "dev": "node scripts/dev.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p packages/shared && tsc -p packages/mock-wled && tsc -p packages/fx-wasm && tsc -p apps/server && tsc -p apps/web",
+    "build": "pnpm --filter @roofline/web build",
+    "start": "node apps/server/src/main.ts",
+    "build:fx": "packages/fx-wasm/build.sh"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "@roofline/shared": "workspace:*",
+    "@types/node": "^24.19.4",
+    "aedes": "^1.2.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "packageManager": "pnpm@12.23.0"
+}

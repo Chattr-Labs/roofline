@@ -1,0 +1,35 @@
+# Example Home Assistant dashboard card for Roofline (matches design/HomeAssistant.dc.html).
+# Roofline publishes these entities over MQTT discovery once MQTT_URL is set.
+# Entity ids follow the object ids Roofline publishes; check Settings > Entities if yours differ.
+type: vertical-stack
+cards:
+  - type: tile
+    entity: light.roofline_house
+    name: House lights
+    features:
+      - type: light-brightness
+  - type: entities
+    show_header_toggle: false
+    entities:
+      - entity: sensor.roofline_current_look
+        name: Showing now
+      - entity: select.roofline_look
+        name: Pick a look
+  - type: grid
+    columns: 2
+    square: false
+    cards:
+      - type: button
+        name: Back to the schedule
+        icon: mdi:calendar-clock
+        tap_action:
+          action: perform-action
+          perform_action: switch.turn_on
+          target:
+            entity_id: switch.roofline_follow_schedule
+      - type: button
+        name: Game day
+        icon: mdi:football
+        entity: switch.roofline_trigger_game_day
+        tap_action:
+          action: toggle

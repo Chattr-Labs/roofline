@@ -1,0 +1,125 @@
+# Roofline
+
+A self-hosted companion app for [WLED](https://kno.wled.ge/), made for permanent holiday lights.
+WLED stays on the controller, unmodified. Roofline owns the looks, palettes, playlists, schedule
+and pixel map, and pushes the complete state for every roofline to WLED on every change, so
+nothing carries over from the last look.
+
+Roofline is not an official WLED product.
+
+![Tonight: the lights on a picture of the house, one-tap looks](docs/screenshots/tonight.png)
+
+| Looks and palettes | Schedule |
+| --- | --- |
+| ![Looks](docs/screenshots/looks.png) | ![Schedule](docs/screenshots/schedule.png) |
+| **Playlists** | **Effects** |
+| ![Playlists](docs/screenshots/playlists.png) | ![Effects](docs/screenshots/effects.png) |
+
+## What it does
+
+- **Tonight**: see the lights on a picture of your house, pick a look for both rooflines or just
+  one, brightness, on/off, back to the schedule.
+- **Looks** say exactly what each roofline does (effect, every slider, palette, colors), with
+  "Same as upper". Named palettes; WLED's built-in palettes stay hidden unless you ask.
+- **Effects** browser with previews that never touch the lights, plus "Try on the real lights"
+  for 20 seconds. Previews run WLED's own effect code compiled to WebAssembly, pinned to the
+  controller's firmware release. Star your favorite effects and they come first everywhere you
+  pick one.
+- **Public effect gallery** (`apps/web/gallery.html`): every WLED effect in your colors, as a
+  static page anyone can open, deployed to GitHub Pages at
+  <https://chattr-labs.github.io/roofline/> once `main` builds.
+- **Playlists**: ordered looks with durations, fade, shuffle, repeat or hold. Run by the server.
+- **Schedule**: date rules by priority (e.g. day after Thanksgiving to Jan 1), Home Assistant
+  triggers ("game day"), a fallback look, on at sunset, off at a set time (later on weekends).
+  Picking a look by hand holds until the lights next turn off.
+- **Camera scan**: a phone on a tripod maps every pixel's position from the street. The lights
+  blink Gray-code patterns over DDP and the browser decodes them. Unseen pixels are filled in.
+- **Home Assistant** over MQTT discovery: house light, one light per roofline, a look list,
+  "follow schedule", current look, and a switch per schedule trigger.
+- **Changed outside Roofline** banner when someone uses the WLED app, with one-tap re-apply.
+  Roofline never fights it in a loop.
+
+## Try it without hardware
+
+Requires Node 24 and pnpm (the repo pins both in `mise.toml`).
+
+```sh
+git submodule update --init --depth 1   # WLED source, for the effect previews
+pnpm install
+pnpm build:fx       # compile WLED's effects to WebAssembly (uses Docker if emcc is not installed)
+pnpm dev            # server with a built-in mock WLED controller + Vite
+pnpm dev --host     # same, reachable from other devices on your network
+```
+
+Without `pnpm build:fx`, `pnpm dev` and `pnpm test` still work (previews fall back to an approximation and the WebAssembly tests are skipped), but `pnpm build` needs it.
+
+Open http://localhost:5173. The mock controller starts with sample looks, palettes, a schedule,
+a playlist and a sample map, and has a simulated camera so the whole scan can be tried on a
+desktop.
+
+## Run it for real
+
+```sh
+cp docker/compose.yaml ~/roofline/compose.yaml   # edit WLED_HOST, TZ, LATITUDE, LONGITUDE
+docker compose up -d --build
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `WLED_HOST` | Controller address (`192.168.1.50`), or `mock` |
+| `PORT`, `HOST` | Where the server listens (default `8080`, `0.0.0.0`) |
+| `DATA_DIR` | SQLite database and photos (default `/data` in Docker). Back it up. |
+| `MQTT_URL` | e.g. `mqtt://user:pass@homeassistant.local:1883` to enable Home Assistant |
+| `TZ`, `LATITUDE`, `LONGITUDE` | First-run defaults for sunset times (editable in Setup) |
+| `ALLOWED_HOSTS` | Extra host names to answer to. By default only IPs, localhost, this machine's name and `.local`/`.lan`/`.ts.net` names |
+| `APPLY_ON_START` | `0` to not push state when the server starts |
+| `LOG_LEVEL` | `debug` logs every payload sent to WLED |
+
+Notes:
+
+- The container must reach the controller over HTTP and UDP 4048 (DDP, used by the scan). Host
+  networking is the simple option.
+- The camera scan needs HTTPS (browsers only allow the camera on secure pages). Put Roofline
+  behind your reverse proxy, or run `tailscale serve --bg 8080` and open the `https://….ts.net`
+  address on your phone.
+- Give the controller a fixed IP address.
+- Roofline adds its palettes to WLED's custom palette slots after any you already have, and never
+  overwrites palettes it did not create. Your WLED presets are left alone, but Roofline does not
+  use them: if a Home Assistant automation applies WLED presets, turn it off once Roofline owns
+  the lights.
+
+## Check your controller
+
+```sh
+node scripts/verify-wled.ts 192.168.1.50           # read-only checks
+node scripts/verify-wled.ts 192.168.1.50 --write   # also write tests; lights stay off, state is restored
+```
+
+## Development
+
+```
+apps/server/        Fastify API + WebSocket, scheduler, playlists, WLED client, MQTT bridge
+apps/web/           React app (Vite)
+packages/shared/    Types, look-to-WLED compiler, schedule logic, scan encoder/decoder (pure, tested)
+packages/mock-wled/ Fake controller (JSON API, live stream, palette uploads, DDP, fake camera)
+packages/fx-wasm/   WLED's effect engine (submodule, unmodified) compiled to WebAssembly
+design/             The mockups the UI follows
+```
+
+```sh
+pnpm test        # unit + integration tests (server runs against the mock)
+pnpm typecheck
+pnpm build       # web app into apps/web/dist, served by the server
+```
+
+The server and shared code run directly on Node's TypeScript type stripping; there is no build
+step outside the web app. See [HANDOFF.md](HANDOFF.md) for the design rationale, data model and
+what was verified on real hardware.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[EUPL-1.2](LICENSE), matching WLED. See [NOTICE](NOTICE).

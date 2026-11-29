@@ -1,0 +1,10 @@
+Roofline, a companion app for WLED.
+Licensed under the European Union Public Licence v. 1.2 (see LICENSE).
+
+Roofline is not an official WLED product and is not affiliated with the WLED project.
+
+This project talks to WLED (https://github.com/wled/WLED, EUPL-1.2) over its public JSON,
+WebSocket and DDP interfaces. The test fixtures in packages/mock-wled/fixtures are responses
+recorded from a WLED 16.0.1 controller; effect and palette names in them are WLED's.
+
+Bundled fonts: Inter and Space Grotesk (SIL Open Font License 1.1), via @fontsource.
