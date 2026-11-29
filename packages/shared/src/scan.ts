@@ -465,6 +465,276 @@ function interpolate(i: number, seen: number[], found: Map<number, { x: number; 
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
+// ---------- alignment ----------
+
+/** Downscale by 2 (box filter). */
+function half(im: GrayImage): GrayImage {
+  const w = im.width >> 1;
+  const h = im.height >> 1;
+  const data = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const r0 = 2 * y * im.width;
+    const r1 = r0 + im.width;
+    for (let x = 0; x < w; x++) data[y * w + x] = (im.data[r0 + 2 * x] + im.data[r0 + 2 * x + 1] + im.data[r1 + 2 * x] + im.data[r1 + 2 * x + 1]) / 4;
+  }
+  return { width: w, height: h, data };
+}
+
+/** Edge strength, scaled so its 95th percentile is 1: comparable between frames of different brightness. */
+function edges(im: GrayImage): GrayImage {
+  const { width: w, height: h } = im;
+  const g = new Float32Array(w * h);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      g[i] = Math.abs(im.data[i + 1] - im.data[i - 1]) + Math.abs(im.data[i + w] - im.data[i - w]);
+    }
+  }
+  const step = Math.max(1, Math.floor(g.length / 50_000));
+  const sample: number[] = [];
+  for (let i = 0; i < g.length; i += step) sample.push(g[i]);
+  sample.sort((a, b) => a - b);
+  const p95 = sample[Math.floor(sample.length * 0.95)] || 1;
+  for (let i = 0; i < g.length; i++) g[i] = Math.min(1, g[i] / p95);
+  return { width: w, height: h, data: g };
+}
+
+/** Mean |a - b| over the overlap when b is moved by (dx, dy), skipping a margin. */
+function mismatchAt(a: GrayImage, b: GrayImage, dx: number, dy: number, margin: number): number {
+  const { width: w, height: h } = a;
+  const x0 = Math.max(margin, margin - dx);
+  const x1 = Math.min(w - margin, w - margin - dx);
+  const y0 = Math.max(margin, margin - dy);
+  const y1 = Math.min(h - margin, h - margin - dy);
+  if (x1 <= x0 || y1 <= y0) return Infinity;
+  let s = 0;
+  for (let y = y0; y < y1; y++) {
+    const ra = y * w;
+    const rb = (y + dy) * w + dx;
+    for (let x = x0; x < x1; x++) s += Math.abs(a.data[ra + x] - b.data[rb + x]);
+  }
+  return s / ((x1 - x0) * (y1 - y0));
+}
+
+export interface Shift {
+  dx: number;
+  dy: number;
+}
+
+/** Where a pixel of the reference is in another frame: x' = a x + b y + c, y' = d x + e y + f. */
+export interface Warp {
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+  e: number;
+  f: number;
+}
+
+const translation = (dx: number, dy: number): Warp => ({ a: 1, b: 0, c: dx, d: 0, e: 1, f: dy });
+
+function cropImage(im: GrayImage, x: number, y: number, w: number, h: number): GrayImage {
+  const data = new Float32Array(w * h);
+  for (let r = 0; r < h; r++) data.set(im.data.subarray((y + r) * im.width + x, (y + r) * im.width + x + w), r * w);
+  return { width: w, height: h, data };
+}
+
+/** Sub-pixel offset of a minimum from three samples around it. */
+const parabola = (l: number, c: number, r: number) => {
+  const den = l - 2 * c + r;
+  return den > 0 && Number.isFinite(den) ? Math.max(-0.5, Math.min(0.5, (l - r) / (2 * den))) : 0;
+};
+
+/**
+ * Lines frames up with a reference frame (the background photo). Phones drift on a fence post,
+ * and video stabilization shifts and slightly turns the picture, by more than the gap between
+ * two lights; the first real scan moved 13 px within one pass.
+ *
+ * A coarse-to-fine search over the house's edges gives the overall shift; a grid of tiles then
+ * gives local shifts to sub-pixel precision, and an affine fit through them handles turning and
+ * zoom.
+ */
+export class Aligner {
+  private ref: GrayImage[];
+  private refEdges: GrayImage[];
+  private tiles: Array<{ x: number; y: number; w: number; h: number; edges: GrayImage }>;
+  private maxShift: number;
+  constructor(ref: GrayImage, maxShift = 64, grid = 5) {
+    this.maxShift = maxShift;
+    this.ref = [ref];
+    while (this.ref[this.ref.length - 1].width > 160 && this.ref.length < 5) this.ref.push(half(this.ref[this.ref.length - 1]));
+    this.refEdges = this.ref.map(edges);
+    // Tiles with enough edges to match on (not sky).
+    const e = this.refEdges[0];
+    const tw = Math.floor(ref.width / grid);
+    const th = Math.floor(ref.height / grid);
+    const all = [];
+    for (let gy = 0; gy < grid; gy++) {
+      for (let gx = 0; gx < grid; gx++) {
+        const t = { x: gx * tw, y: gy * th, w: tw, h: th, edges: cropImage(e, gx * tw, gy * th, tw, th) };
+        let sum = 0;
+        for (const v of t.edges.data) sum += v;
+        all.push({ t, energy: sum / t.edges.data.length });
+      }
+    }
+    const top = Math.max(...all.map((a) => a.energy));
+    this.tiles = all.filter((a) => a.energy > 0.2 * top).map((a) => a.t);
+  }
+
+  /** Overall integer shift, coarse to fine. */
+  shift(im: GrayImage): Shift {
+    const pyr = [im];
+    while (pyr.length < this.ref.length) pyr.push(half(pyr[pyr.length - 1]));
+    let dx = 0;
+    let dy = 0;
+    for (let level = this.ref.length - 1; level >= 0; level--) {
+      const a = this.refEdges[level];
+      const b = edges(pyr[level]);
+      const scale = 2 ** level;
+      const r = level === this.ref.length - 1 ? Math.ceil(this.maxShift / scale) : 2;
+      const margin = Math.ceil(this.maxShift / scale) + 2;
+      let best = Infinity;
+      let bx = dx;
+      let by = dy;
+      for (let sy = dy - r; sy <= dy + r; sy++) {
+        for (let sx = dx - r; sx <= dx + r; sx++) {
+          const m = mismatchAt(a, b, sx, sy, margin);
+          if (m < best) {
+            best = m;
+            bx = sx;
+            by = sy;
+          }
+        }
+      }
+      if (level === 0) {
+        // Nothing to match on (sky, or a scene that is only lights): a shift found in noise is
+        // no better than none.
+        const still = mismatchAt(a, b, 0, 0, margin);
+        if (best > 0.97 * still) return { dx: 0, dy: 0 };
+      }
+      dx = level > 0 ? bx * 2 : bx;
+      dy = level > 0 ? by * 2 : by;
+    }
+    return { dx, dy };
+  }
+
+  /** Where each reference pixel is in `im`. */
+  warp(im: GrayImage): Warp {
+    const g = this.shift(im);
+    const e = edges(im);
+    const R = 3;
+    const pts: Array<{ x: number; y: number; u: number; v: number }> = [];
+    for (const t of this.tiles) {
+      // Search window in `im` around the tile, moved by the overall shift.
+      const x0 = t.x + g.dx - R - 1;
+      const y0 = t.y + g.dy - R - 1;
+      if (x0 < 0 || y0 < 0 || x0 + t.w + 2 * R + 2 > im.width || y0 + t.h + 2 * R + 2 > im.height) continue;
+      const scores: number[][] = [];
+      let best = Infinity;
+      let bi = 0;
+      let bj = 0;
+      for (let j = -R - 1; j <= R + 1; j++) {
+        const row: number[] = [];
+        for (let i = -R - 1; i <= R + 1; i++) {
+          let s = 0;
+          for (let y = 0; y < t.h; y += 2) {
+            const ra = y * t.w;
+            const rb = (t.y + g.dy + j + y) * im.width + t.x + g.dx + i;
+            for (let x = 0; x < t.w; x += 2) s += Math.abs(t.edges.data[ra + x] - e.data[rb + x]);
+          }
+          row.push(s);
+          if (Math.abs(i) <= R && Math.abs(j) <= R && s < best) {
+            best = s;
+            bi = i;
+            bj = j;
+          }
+        }
+        scores.push(row);
+      }
+      const at = (i: number, j: number) => scores[j + R + 1][i + R + 1];
+      // Skip tiles whose best match is not clearly better than the rest (nothing to match on).
+      const flat = scores.flat();
+      const mean = flat.reduce((x, y) => x + y, 0) / flat.length;
+      if (best > 0.9 * mean) continue;
+      const u = g.dx + bi + parabola(at(bi - 1, bj), at(bi, bj), at(bi + 1, bj));
+      const v = g.dy + bj + parabola(at(bi, bj - 1), at(bi, bj), at(bi, bj + 1));
+      pts.push({ x: t.x + t.w / 2, y: t.y + t.h / 2, u, v });
+    }
+    return fitWarp(pts) ?? translation(g.dx, g.dy);
+  }
+}
+
+/** Least-squares affine fit of reference points (x, y) moved by (u, v), dropping tiles that disagree. */
+function fitWarp(pts: Array<{ x: number; y: number; u: number; v: number }>): Warp | null {
+  let use = pts;
+  let w: Warp | null = null;
+  for (let iter = 0; iter < 3; iter++) {
+    if (use.length < 4) break;
+    const solve = (val: (p: (typeof use)[number]) => number) => {
+      // Normal equations for val = p0 x + p1 y + p2.
+      let sxx = 0, sxy = 0, sx = 0, syy = 0, sy = 0, n = 0, bx = 0, by = 0, b1 = 0;
+      for (const p of use) {
+        const t = val(p);
+        sxx += p.x * p.x; sxy += p.x * p.y; sx += p.x; syy += p.y * p.y; sy += p.y; n++;
+        bx += p.x * t; by += p.y * t; b1 += t;
+      }
+      const m = [
+        [sxx, sxy, sx],
+        [sxy, syy, sy],
+        [sx, sy, n],
+      ];
+      const det = (q: number[][]) =>
+        q[0][0] * (q[1][1] * q[2][2] - q[1][2] * q[2][1]) - q[0][1] * (q[1][0] * q[2][2] - q[1][2] * q[2][0]) + q[0][2] * (q[1][0] * q[2][1] - q[1][1] * q[2][0]);
+      const D = det(m);
+      if (Math.abs(D) < 1e-9) return null;
+      const col = (k: number) => m.map((r, i) => r.map((c, j) => (j === k ? [bx, by, b1][i] : c)));
+      return [det(col(0)) / D, det(col(1)) / D, det(col(2)) / D];
+    };
+    const px = solve((p) => p.x + p.u);
+    const py = solve((p) => p.y + p.v);
+    if (!px || !py) break;
+    w = { a: px[0], b: px[1], c: px[2], d: py[0], e: py[1], f: py[2] };
+    const res = use.map((p) => Math.hypot(w!.a * p.x + w!.b * p.y + w!.c - p.x - p.u, w!.d * p.x + w!.e * p.y + w!.f - p.y - p.v));
+    const keep = use.filter((_, i) => res[i] <= 1.5);
+    if (keep.length === use.length) break;
+    use = keep;
+  }
+  return w;
+}
+
+/** `im` resampled so it lines up with the reference (bilinear); outside the frame repeats the border. */
+export function applyWarp(im: GrayImage, w: Warp): GrayImage {
+  const { width: W, height: H } = im;
+  const out = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      let sx = w.a * x + w.b * y + w.c;
+      let sy = w.d * x + w.e * y + w.f;
+      sx = Math.min(W - 1.001, Math.max(0, sx));
+      sy = Math.min(H - 1.001, Math.max(0, sy));
+      const x0 = sx | 0;
+      const y0 = sy | 0;
+      const fx = sx - x0;
+      const fy = sy - y0;
+      const i = y0 * W + x0;
+      const top = im.data[i] + (im.data[i + 1] - im.data[i]) * fx;
+      const bot = im.data[i + W] + (im.data[i + W + 1] - im.data[i + W]) * fx;
+      out[y * W + x] = top + (bot - top) * fy;
+    }
+  }
+  return { width: W, height: H, data: out };
+}
+
+/** Overall shift of `im` against `ref` (see Aligner). */
+export function findShift(ref: GrayImage, im: GrayImage, maxShift = 64): Shift {
+  return new Aligner(ref, maxShift).shift(im);
+}
+
+/** `im` moved back by an integer `shift`. */
+export function applyShift(im: GrayImage, shift: Shift): GrayImage {
+  return applyWarp(im, translation(shift.dx, shift.dy));
+}
+
 // ---------- camera timing ----------
 
 /**

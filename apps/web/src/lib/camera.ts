@@ -177,7 +177,7 @@ export function cropFrame(im: GrayImage, bounds: { x: number; y: number; width: 
 }
 
 /** Send a frame crop to the server (gzipped where the browser can), kept with the latest scan for troubleshooting. */
-export async function uploadScanFrame(k: number, c: FrameCrop): Promise<void> {
+export async function uploadScanFrame(k: number, c: FrameCrop, warp: { a: number; b: number; c: number; d: number; e: number; f: number } | null = null): Promise<void> {
   let body: Blob = new Blob([c.bytes as BlobPart]);
   let gz = 0;
   if (typeof CompressionStream !== 'undefined') {
@@ -185,6 +185,8 @@ export async function uploadScanFrame(k: number, c: FrameCrop): Promise<void> {
     gz = 1;
   }
   const q = new URLSearchParams({ k: String(k), x: String(c.x), y: String(c.y), w: String(c.w), h: String(c.h), step: String(c.step), gz: String(gz) });
+  // Saved frames are already lined up with the reference; the warp records how far each had moved.
+  if (warp) q.set('warp', [warp.a, warp.b, warp.c, warp.d, warp.e, warp.f].map((v) => v.toFixed(4)).join(','));
   await fetch(`/api/scan/debug/frame?${q}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body });
 }
 

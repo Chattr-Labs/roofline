@@ -5,6 +5,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import {
+  Aligner,
+  applyWarp,
   assembleMap,
   brightening,
   decodePass,
@@ -15,6 +17,7 @@ import {
   type PassFrames,
   type ScanPlan,
   type TimedScore,
+  type Warp,
 } from '@roofline/shared';
 import { request, useSnap, useStore } from '../store.tsx';
 import { Segmented } from '../components/common.tsx';
@@ -183,10 +186,11 @@ export function Scan() {
     // What this scan saw, saved on the server with its frames for troubleshooting.
     const debug: Record<string, unknown> = { startedAt: new Date().toISOString(), userAgent: navigator.userAgent, source: grabber.kind, camera: grabber.info() };
     let uploads: Promise<void> = Promise.resolve();
-    const save = (first: number, frames: GrayImage[], bounds: Parameters<typeof cropFrame>[1]) => {
-      const crops = frames.map((im) => cropFrame(im, bounds));
+    const save = (first: number, frames: GrayImage[], bounds: Parameters<typeof cropFrame>[1], warps: Array<Warp | null> = []) => {
+      // A wide margin: frames are lined up, but keep room to check that offline.
+      const crops = frames.map((im) => cropFrame(im, bounds, 64));
       uploads = uploads.then(async () => {
-        for (let i = 0; i < crops.length; i++) await uploadScanFrame(first + i, crops[i]).catch(() => {});
+        for (let i = 0; i < crops.length; i++) await uploadScanFrame(first + i, crops[i], warps[i] ?? null).catch(() => {});
       });
     };
 
@@ -204,6 +208,10 @@ export function Scan() {
       // late, more so in the dark, and a frame read too early still shows the previous pattern.
       const dark = await grabber.grab();
       save(-1, [dark], null);
+      // Every frame is lined up with this one (taken with the photo) before decoding: phones drift,
+      // and video stabilization moves the picture by more than the gap between two lights (38 px
+      // during the first real scan). It also keeps the points on the photo.
+      const aligner = new Aligner(dark, 96);
       const watch = async (frame: number, rising: boolean) => {
         const samples: TimedScore[] = [{ t: 0, score: brightening(await grabber.grabOne(), dark) }];
         const start = performance.now();
@@ -234,11 +242,26 @@ export function Scan() {
       const updateFound = () => {
         for (const r of snap.rooflines) found[r.id] = leds.filter((l) => l.index >= r.start && l.index < r.start + r.count).length;
       };
-      const show = async (frame: number): Promise<GrayImage> => {
+      // Lining frames up takes a moment per frame; it runs while waiting for the next pattern.
+      const toAlign: Array<() => void> = [];
+      const alignWaiting = () => {
+        while (toAlign.length) toAlign.shift()!();
+      };
+      const lineUp = (im: GrayImage) =>
+        new Promise<{ im: GrayImage; warp: Warp }>((resolve) =>
+          toAlign.push(() => {
+            const warp = aligner.warp(im);
+            resolve({ im: applyWarp(im, warp), warp });
+          }),
+        );
+      // Returns the lined-up frame wrapped, since awaiting a returned promise would wait for it.
+      const show = async (frame: number): Promise<{ lined: Promise<{ im: GrayImage; warp: Warp }> }> => {
         await waitWhilePaused();
         lastFrameRef.current = frame;
         await request('POST', '/api/scan/frame', { frame });
-        await sleep(settle);
+        const settled = sleep(settle);
+        alignWaiting();
+        await settled;
         const im = await grabber.grab();
         if (cancelRef.current) throw new Cancelled();
         k++;
@@ -251,24 +274,25 @@ export function Scan() {
           pass: Math.floor((k - 1) / perPass),
           passes: plan.passes,
         });
-        return im;
+        return { lined: lineUp(im) };
       };
 
       for (let pass = 0; pass < plan.passes; pass++) {
         const base = pass * perPass;
-        const off = await show(base);
-        const on = await show(base + 1);
+        const pending: Array<Promise<{ im: GrayImage; warp: Warp }>> = [];
+        for (let i = 0; i < perPass; i++) pending.push((await show(base + i)).lined);
+        alignWaiting();
+        const frames = await Promise.all(pending);
+        const ims = frames.map((f) => f.im);
+        const [off, on] = ims;
         const bits: PassFrames['bits'] = [];
-        for (let b = 0; b < plan.totalBits; b++) {
-          const pos = await show(base + 2 + 2 * b);
-          const neg = await show(base + 3 + 2 * b);
-          bits.push({ pos, neg });
-        }
+        for (let b = 0; b < plan.totalBits; b++) bits.push({ pos: ims[2 + 2 * b], neg: ims[3 + 2 * b] });
         size = { width: on.width, height: on.height };
         const result = decodePass(plan, { pass, off, on, bits });
         leds.push(...result.leds);
-        passResults.push({ pass, candidates: result.candidates, decoded: result.leds.length, rejected: result.rejected, bounds: result.bounds });
-        save(base, [off, on, ...bits.flatMap((b) => [b.pos, b.neg])], result.bounds);
+        const moved = Math.max(...frames.map((f) => Math.hypot(f.warp.c, f.warp.f)));
+        passResults.push({ pass, candidates: result.candidates, decoded: result.leds.length, rejected: result.rejected, bounds: result.bounds, maxShift: Math.round(moved) });
+        save(base, ims, result.bounds, frames.map((f) => f.warp));
         updateFound();
         setProgress((p) => ({ ...p, found: { ...found } }));
       }
