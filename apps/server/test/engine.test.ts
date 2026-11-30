@@ -344,6 +344,15 @@ describe('review regressions', () => {
     expect(t.db.getSettings().offTimeWeekend).toBeNull();
   });
 
+  it('saves morning settings and keeps them across partial saves', async () => {
+    await t.api('PUT', '/api/settings', { morning: { enabled: true, on: '06:15', sunriseOffsetMinutes: 30 } });
+    await t.api('PUT', '/api/settings', { morning: { on: 'nonsense' } });
+    await t.api('PUT', '/api/settings', { transition: 1 });
+    expect(t.db.getSettings().morning).toEqual({ enabled: true, on: '06:15', sunriseOffsetMinutes: 30 });
+    const snap = await t.api('GET', '/api/snapshot');
+    expect(snap.schedule.window).toMatch(/^(evening|morning)$/);
+  });
+
   it('advances a playlist shown outside the schedule window', async () => {
     const r = await t.api('POST', '/api/playlists', { name: 'Quick', steps: [{ lookId: 'warm-white', duration: 5 }, { lookId: 'game-day', duration: 5 }], transition: 0 });
     await t.api('POST', '/api/rules', { target: { kind: 'playlist', id: r.playlist.id }, match: { kind: 'always' }, priority: -1 });

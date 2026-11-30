@@ -21,13 +21,21 @@ export function onTimeLabel(s: Settings): string {
   return o < 0 ? `${-o} minutes before sunset` : `${o} minutes after sunset`;
 }
 
-/** "On at sunset (4:58 PM), off at 11:00 PM" */
+export function sunriseLabel(offsetMinutes: number): string {
+  if (offsetMinutes === 0) return 'at sunrise';
+  return offsetMinutes < 0 ? `${-offsetMinutes} minutes before sunrise` : `${offsetMinutes} minutes after sunrise`;
+}
+
+/** "On at sunset (4:58 PM), off at 11:00 PM"; for a morning, "On at 6:00 AM, off at sunrise (7:21 AM)". */
 export function onOffSummary(snap: AppSnapshot): string {
   const s = snap.settings;
   if (s.powerOwner === 'home-assistant') return 'Home Assistant turns the lights on and off';
   const tz = s.timeZone;
   const on = formatTime(snap.schedule.onAt, tz);
   const off = formatTime(snap.schedule.offAt, tz);
+  if (snap.schedule.window === 'morning') {
+    return `${snap.schedule.scheduledOn ? 'On since' : 'On at'} ${on}, off ${sunriseLabel(s.morning.sunriseOffsetMinutes)} (${off})`;
+  }
   const prefix = snap.schedule.scheduledOn ? `On since ${on}` : `On ${onTimeLabel(s)} (${on})`;
   return `${prefix}, off at ${off}`;
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultSegmentLook, type Look, type Roofline } from '@roofline/shared';
 import { lookSummary, segmentSwatch, simulateFrame, totalLeds, type PreviewContext } from '../src/lib/preview.ts';
-import { formatHM, minutesLabel, onTimeLabel } from '../src/lib/format.ts';
+import { formatHM, minutesLabel, onOffSummary, onTimeLabel } from '../src/lib/format.ts';
 import { favoritesFirst } from '../src/components/common.tsx';
 import { viewBox } from '../src/components/House.tsx';
 
@@ -48,6 +48,7 @@ describe('simulateFrame', () => {
 });
 
 describe('format', () => {
+  const base = { offTime: '23:00', offTimeWeekend: null, morning: { enabled: false, on: '06:00', sunriseOffsetMinutes: 0 }, latitude: 0, longitude: 0, timeZone: 'UTC', powerOwner: 'app' as const, fallbackLookId: null, brightnessCap: 255, transition: 0, scanBrightness: 40, favoriteEffects: [] };
   it('formats times like the mockups', () => {
     expect(formatHM('23:00')).toBe('11:00 PM');
     expect(formatHM('00:00')).toBe('midnight');
@@ -55,10 +56,16 @@ describe('format', () => {
     expect(minutesLabel(3600)).toBe('1 hour');
   });
   it('describes on times', () => {
-    const base = { offTime: '23:00', offTimeWeekend: null, latitude: 0, longitude: 0, timeZone: 'UTC', powerOwner: 'app' as const, fallbackLookId: null, brightnessCap: 255, transition: 0, scanBrightness: 40, favoriteEffects: [] };
     expect(onTimeLabel({ ...base, onTime: { kind: 'sunset', offsetMinutes: 0 } })).toBe('at sunset');
     expect(onTimeLabel({ ...base, onTime: { kind: 'sunset', offsetMinutes: -30 } })).toBe('30 minutes before sunset');
     expect(onTimeLabel({ ...base, onTime: { kind: 'time', at: '17:30' } })).toBe('at 5:30 PM');
+  });
+  it('summarizes a morning window', () => {
+    const settings = { ...base, onTime: { kind: 'sunset' as const, offsetMinutes: 0 }, morning: { enabled: true, on: '06:00', sunriseOffsetMinutes: 0 } };
+    const schedule = { scheduledOn: false, window: 'morning' as const, onAt: '2026-11-29T06:00:00Z', offAt: '2026-11-29T07:21:00Z', nextEdge: '2026-11-29T06:00:00Z', ruleId: null };
+    const snap = { settings, schedule } as unknown as Parameters<typeof onOffSummary>[0];
+    expect(onOffSummary(snap)).toBe('On at 6:00 AM, off at sunrise (7:21 AM)');
+    expect(onOffSummary({ ...snap, schedule: { ...schedule, scheduledOn: true } })).toBe('On since 6:00 AM, off at sunrise (7:21 AM)');
   });
 });
 

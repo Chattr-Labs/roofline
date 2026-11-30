@@ -159,12 +159,23 @@ export type OnTime =
   | { kind: 'sunset'; offsetMinutes: number }
   | { kind: 'time'; at: string }; // "HH:MM"
 
+export interface MorningTime {
+  enabled: boolean;
+  on: string;
+  sunriseOffsetMinutes: number;
+}
+
 export interface Settings {
   onTime: OnTime;
   /** "HH:MM"; may be after midnight (e.g. "00:30") meaning next morning. */
   offTime: string;
   /** Off time on Friday and Saturday nights; null = same as offTime. */
   offTimeWeekend: string | null;
+  /**
+   * Morning lights: on at `on` ("HH:MM"), off at sunrise plus `sunriseOffsetMinutes`.
+   * A morning whose sunrise comes before the on time has no window.
+   */
+  morning: MorningTime;
   latitude: number;
   longitude: number;
   timeZone: string;

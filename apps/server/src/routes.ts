@@ -366,6 +366,15 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
             : s.onTime,
       offTime: hm(b.offTime, s.offTime),
       offTimeWeekend: b.offTimeWeekend === undefined ? s.offTimeWeekend : b.offTimeWeekend === null ? null : hm(b.offTimeWeekend, s.offTimeWeekend ?? s.offTime),
+      morning:
+        b.morning && typeof b.morning === 'object'
+          ? {
+              enabled: typeof b.morning.enabled === 'boolean' ? b.morning.enabled : s.morning.enabled,
+              on: hm(b.morning.on, s.morning.on),
+              sunriseOffsetMinutes:
+                b.morning.sunriseOffsetMinutes !== undefined ? num(b.morning.sunriseOffsetMinutes, 'sunriseOffsetMinutes', -180, 180) : s.morning.sunriseOffsetMinutes,
+            }
+          : s.morning,
       latitude: b.latitude !== undefined ? num(b.latitude, 'latitude', -90, 90) : s.latitude,
       longitude: b.longitude !== undefined ? num(b.longitude, 'longitude', -180, 180) : s.longitude,
       timeZone: typeof b.timeZone === 'string' && isTimeZone(b.timeZone) ? b.timeZone : s.timeZone,

@@ -232,6 +232,7 @@ The owner wants this in v1. The rooflines have many peaks and valleys, so manual
 
 - A server tick (once a minute, and on any relevant event) computes the desired target: the highest-priority schedule rule whose dates match, else the fallback look.
 - Sunset and sunrise come from `suncalc` using configured coordinates.
+- **Morning lights** (optional): on at a set time, off at sunrise (plus an offset). A morning whose off time comes before the on time (sunrise before 6:00 in summer) has no window. The morning shows the rule for its own date. A late off time that runs into the morning window merges with it, with no off edge between.
 - **Manual override:** picking a look by hand holds until the lights next turn off, then the schedule resumes. "Back to the schedule" clears it immediately.
 - **On/off ownership** is a setting. Either the app turns lights on and off at its configured times, or Home Assistant does and the app only decides which look shows when they come on.
 - **Playlists** are run by the server: a timer applies each step's look using WLED's transition time. A playlist is valid anywhere a look is (Tonight, schedule rules, Home Assistant list).

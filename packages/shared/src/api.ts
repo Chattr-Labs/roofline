@@ -41,6 +41,8 @@ export interface AppSnapshot {
   lightsOn: boolean;
   schedule: {
     scheduledOn: boolean;
+    /** Whether onAt/offAt describe an evening or a morning window. */
+    window: 'evening' | 'morning';
     onAt: string;
     offAt: string;
     nextEdge: string;

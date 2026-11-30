@@ -233,9 +233,16 @@ const parseHM = (s: string) => {
   return { h: h || 0, m: m || 0 };
 };
 
+/** Sunset and sunrise for the calendar day containing `noon`. */
+export interface SunTimes {
+  sunset: (noon: Date) => Date;
+  sunrise: (noon: Date) => Date;
+}
+
 export interface Night {
-  /** Calendar date the night belongs to (the evening). */
+  /** Calendar date whose rules apply: the evening's date, or the morning's own date. */
   date: { year: number; month: number; day: number };
+  kind: 'evening' | 'morning';
   on: Date;
   off: Date;
 }
@@ -260,13 +267,26 @@ export function nightWindow(date: { year: number; month: number; day: number }, 
   }
   // Sunset after the off time (e.g. far north in summer): no window that night.
   if (off <= on) off = on;
-  return { date, on, off };
+  return { date, kind: 'evening', on, off };
+}
+
+/**
+ * Morning window on calendar date `date`: on at the set time, off at sunrise (plus offset).
+ * Null when mornings are off, or when sunrise comes first (no window that morning).
+ */
+export function morningWindow(date: { year: number; month: number; day: number }, s: Settings, sunrise: (noon: Date) => Date): Night | null {
+  if (!s.morning?.enabled) return null;
+  const { h, m } = parseHM(s.morning.on);
+  const on = zonedTime(date.year, date.month, date.day, h, m, s.timeZone);
+  const noon = zonedTime(date.year, date.month, date.day, 12, 0, s.timeZone);
+  const off = new Date(sunrise(noon).getTime() + s.morning.sunriseOffsetMinutes * 60000);
+  return off > on ? { date, kind: 'morning', on, off } : null;
 }
 
 export interface ScheduleEval {
   /** Should the lights be on according to the clock? */
   scheduledOn: boolean;
-  /** The night that is active now, or the next one if we are between nights. */
+  /** The window (evening or morning) that is active now, or the next one if the lights are off. */
   night: Night;
   /** Calendar date whose rules apply. */
   ruleDate: { year: number; month: number; day: number };
@@ -276,38 +296,31 @@ export interface ScheduleEval {
   nextEdge: Date;
 }
 
-export function evaluateSchedule(
-  now: Date,
-  settings: Settings,
-  rules: ScheduleRule[],
-  triggers: string[],
-  sunset: (noon: Date) => Date,
-): ScheduleEval {
+export function evaluateSchedule(now: Date, settings: Settings, rules: ScheduleRule[], triggers: string[], sun: SunTimes): ScheduleEval {
   const lp = localParts(now, settings.timeZone);
   const today = { year: lp.year, month: lp.month, day: lp.day };
-  const yesterday = addDays(today, -1);
-  const prev = nightWindow(yesterday, settings, sunset);
-  const cur = nightWindow(today, settings, sunset);
-  let night: Night;
-  let scheduledOn: boolean;
-  let nextEdge: Date;
-  if (now >= prev.on && now < prev.off) {
-    night = prev;
-    scheduledOn = true;
-    nextEdge = prev.off;
-  } else if (now >= cur.on && now < cur.off) {
-    night = cur;
-    scheduledOn = true;
-    nextEdge = cur.off;
-  } else if (now < cur.on) {
-    night = cur;
-    scheduledOn = false;
-    nextEdge = cur.on;
-  } else {
-    night = nightWindow(addDays(today, 1), settings, sunset);
-    scheduledOn = false;
-    nextEdge = night.on;
+  const windows: Night[] = [];
+  for (const n of [-1, 0, 1]) {
+    const d = addDays(today, n);
+    const date = { year: d.year, month: d.month, day: d.day };
+    const morning = morningWindow(date, settings, sun.sunrise);
+    if (morning) windows.push(morning);
+    windows.push(nightWindow(date, settings, sun.sunset));
   }
+  // Windows that overlap or touch (a late off time running into the morning) are one stretch of
+  // on time: no off edge between them. The merged window keeps the first one's date and kind.
+  const merged: Night[] = [];
+  for (const w of windows.filter((x) => x.off > x.on).sort((a, b) => a.on.getTime() - b.on.getTime())) {
+    const last = merged[merged.length - 1];
+    if (last && w.on <= last.off) {
+      if (w.off > last.off) last.off = w.off;
+    } else merged.push({ ...w });
+  }
+  const active = merged.find((w) => now >= w.on && now < w.off);
+  // Fallback for a place where no window falls in the three days (e.g. sunset after the off time all summer).
+  const night = active ?? merged.find((w) => w.on > now) ?? nightWindow(addDays(today, 1), settings, sun.sunset);
+  const scheduledOn = !!active;
+  const nextEdge = active ? active.off : night.on > now ? night.on : new Date(now.getTime() + 3600_000);
   const ruleDate = scheduledOn ? night.date : today;
   const rule = pickRule(rules, ruleDate, triggers);
   const target: TargetRef | null = rule ? rule.target : settings.fallbackLookId ? { kind: 'look', id: settings.fallbackLookId } : null;
