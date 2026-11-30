@@ -27,7 +27,8 @@ Roofline is not an official WLED product.
   in front of my house to figure out what each effect did.
 - **Playlists**: ordered with durations, fade, shuffle, repeat or hold. Run by the server.
 - **Schedule**: date rules by priority (e.g. day after Thanksgiving to Jan 1), Home Assistant
-  triggers ("game day"), a fallback look, on at sunset, off at a set time (later on weekends).
+  triggers ("game day"), a fallback look, on at sunset, off at a set time (later on weekends),
+  and optionally on in the morning until sunrise.
   Picking a look by hand holds until the lights next turn off.
 - **Camera scan**: a phone on a tripod maps every pixel's position for the preview. The lights
   blink Gray-code patterns over DDP and the browser decodes them. Unseen pixels are filled in.

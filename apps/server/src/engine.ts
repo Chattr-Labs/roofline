@@ -22,6 +22,7 @@ import {
   type SegmentLook,
   type Runtime,
   type ShowingEntry,
+  type SunTimes,
   type TargetRef,
   type WledInfo,
   type WledStateIn,
@@ -69,10 +70,13 @@ export interface EngineOptions {
   applyOnStart?: boolean;
 }
 
-const sunset = (lat: number, lon: number) => (noon: Date): Date => {
-  const t = SunCalc.getTimes(noon, lat, lon).sunset;
-  // Polar edge case: no sunset; fall back to 18:00 UTC-ish of the same day.
-  return !t || Number.isNaN(t.getTime()) ? new Date(noon.getTime() + 6 * 3600_000) : t;
+const sunTimes = (lat: number, lon: number): SunTimes => {
+  const at = (noon: Date, which: 'sunset' | 'sunrise', fallbackHours: number) => {
+    const t = SunCalc.getTimes(noon, lat, lon)[which];
+    // Polar edge case: no sunset or sunrise; fall back to six hours either side of noon.
+    return !t || Number.isNaN(t.getTime()) ? new Date(noon.getTime() + fallbackHours * 3600_000) : t;
+  };
+  return { sunset: (noon) => at(noon, 'sunset', 6), sunrise: (noon) => at(noon, 'sunrise', -6) };
 };
 
 export class Engine extends EventEmitter<EngineEvents> {
@@ -225,7 +229,7 @@ export class Engine extends EventEmitter<EngineEvents> {
 
   private scheduleEval() {
     const s = this.db.getSettings();
-    return evaluateSchedule(this.now(), s, this.db.listRules(), this.db.getRuntime().triggers, sunset(s.latitude, s.longitude));
+    return evaluateSchedule(this.now(), s, this.db.listRules(), this.db.getRuntime().triggers, sunTimes(s.latitude, s.longitude));
   }
 
   /** Should the lights be on right now? */
@@ -685,6 +689,7 @@ export class Engine extends EventEmitter<EngineEvents> {
       lightsOn: this.lightsOn(),
       schedule: {
         scheduledOn: ev.scheduledOn,
+        window: ev.night.kind,
         onAt: ev.night.on.toISOString(),
         offAt: ev.night.off.toISOString(),
         nextEdge: ev.nextEdge.toISOString(),

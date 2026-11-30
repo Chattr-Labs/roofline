@@ -39,6 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
   onTime: { kind: 'sunset', offsetMinutes: 0 },
   offTime: '23:00',
   offTimeWeekend: '00:00',
+  morning: { enabled: false, on: '06:00', sunriseOffsetMinutes: 0 },
   // Set LATITUDE / LONGITUDE / TZ in the environment, or change them in Settings.
   latitude: Number(process.env.LATITUDE ?? 39.8),
   longitude: Number(process.env.LONGITUDE ?? -98.6),

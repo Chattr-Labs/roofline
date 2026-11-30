@@ -4,6 +4,7 @@ import {
   easter,
   evaluateSchedule,
   localParts,
+  morningWindow,
   nightWindow,
   playlistPosition,
   thanksgivingUS,
@@ -20,6 +21,7 @@ const settings: Settings = {
   onTime: { kind: 'sunset', offsetMinutes: 0 },
   offTime: '23:00',
   offTimeWeekend: '00:00',
+  morning: { enabled: false, on: '06:00', sunriseOffsetMinutes: 0 },
   latitude: 39.7,
   longitude: -105.0,
   timeZone: TZ,
@@ -32,6 +34,8 @@ const settings: Settings = {
 };
 // Fixed 17:00 local sunset keeps tests independent of suncalc.
 const sunset = (noon: Date) => new Date(noon.getTime() + 5 * 3600_000);
+// 07:20 local sunrise unless a test says otherwise.
+const sun = { sunset, sunrise: (noon: Date) => new Date(noon.getTime() - (4 * 60 + 40) * 60000) };
 
 const rules: ScheduleRule[] = [
   {
@@ -103,29 +107,83 @@ describe('nightWindow', () => {
 describe('evaluateSchedule', () => {
   it('is off during the day and points at tonight', () => {
     const now = zonedTime(2026, 11, 28, 11, 0, TZ);
-    const e = evaluateSchedule(now, settings, rules, [], sunset);
+    const e = evaluateSchedule(now, settings, rules, [], sun);
     expect(e.scheduledOn).toBe(false);
     expect(e.target).toEqual({ kind: 'look', id: 'candy' });
     expect(localParts(e.nextEdge, TZ)).toMatchObject({ day: 28, hour: 17 });
   });
   it('is on after sunset', () => {
-    const e = evaluateSchedule(zonedTime(2026, 11, 28, 20, 0, TZ), settings, rules, [], sunset);
+    const e = evaluateSchedule(zonedTime(2026, 11, 28, 20, 0, TZ), settings, rules, [], sun);
     expect(e.scheduledOn).toBe(true);
   });
   it('keeps the evening rule after midnight on a weekend night', () => {
     // Jan 1 2027 is a Friday: lights stay on until 00:00 Jan 2. At 23:30 Jan 1 the Christmas rule still applies.
-    const e = evaluateSchedule(zonedTime(2027, 1, 1, 23, 30, TZ), settings, rules, [], sunset);
+    const e = evaluateSchedule(zonedTime(2027, 1, 1, 23, 30, TZ), settings, rules, [], sun);
     expect(e.scheduledOn).toBe(true);
     expect(e.rule?.id).toBe('christmas');
   });
   it('falls back to the fallback look', () => {
-    const e = evaluateSchedule(zonedTime(2026, 6, 10, 21, 0, TZ), settings, rules, [], sunset);
+    const e = evaluateSchedule(zonedTime(2026, 6, 10, 21, 0, TZ), settings, rules, [], sun);
     expect(e.rule).toBeNull();
     expect(e.target).toEqual({ kind: 'look', id: 'warm' });
   });
   it('lets a trigger outrank dates', () => {
-    const e = evaluateSchedule(zonedTime(2026, 12, 5, 19, 0, TZ), settings, rules, ['game-day'], sunset);
+    const e = evaluateSchedule(zonedTime(2026, 12, 5, 19, 0, TZ), settings, rules, ['game-day'], sun);
     expect(e.rule?.id).toBe('game');
+  });
+});
+
+describe('morning lights', () => {
+  const morning = { ...settings, morning: { enabled: true, on: '06:00', sunriseOffsetMinutes: 0 } };
+  const sunriseAt = (h: number, m: number) => ({ sunset, sunrise: (noon: Date) => new Date(noon.getTime() - ((12 - h) * 60 - m) * 60000) });
+
+  it('turns on at 6:00 and off at sunrise', () => {
+    const before = evaluateSchedule(zonedTime(2026, 11, 28, 5, 0, TZ), morning, rules, [], sun);
+    expect(before.scheduledOn).toBe(false);
+    expect(before.night.kind).toBe('morning');
+    expect(localParts(before.nextEdge, TZ)).toMatchObject({ day: 28, hour: 6, minute: 0 });
+
+    const during = evaluateSchedule(zonedTime(2026, 11, 28, 6, 30, TZ), morning, rules, [], sun);
+    expect(during.scheduledOn).toBe(true);
+    expect(during.night.kind).toBe('morning');
+    expect(localParts(during.nextEdge, TZ)).toMatchObject({ day: 28, hour: 7, minute: 20 });
+    // The morning shows the look for its own date.
+    expect(during.ruleDate).toEqual({ year: 2026, month: 11, day: 28 });
+    expect(during.rule?.id).toBe('christmas');
+
+    const after = evaluateSchedule(zonedTime(2026, 11, 28, 7, 20, TZ), morning, rules, [], sun);
+    expect(after.scheduledOn).toBe(false);
+    expect(after.night.kind).toBe('evening');
+    expect(localParts(after.nextEdge, TZ)).toMatchObject({ day: 28, hour: 17 });
+  });
+
+  it('stays off when sunrise is before the on time', () => {
+    const early = sunriseAt(5, 50);
+    expect(morningWindow({ year: 2026, month: 6, day: 10 }, morning, early.sunrise)).toBeNull();
+    const e = evaluateSchedule(zonedTime(2026, 6, 10, 6, 10, TZ), morning, rules, [], early);
+    expect(e.scheduledOn).toBe(false);
+    expect(e.night.kind).toBe('evening');
+  });
+
+  it('applies the sunrise offset', () => {
+    const late = { ...morning, morning: { ...morning.morning, sunriseOffsetMinutes: 30 } };
+    const w = morningWindow({ year: 2026, month: 11, day: 28 }, late, sun.sunrise);
+    expect(localParts(w!.off, TZ)).toMatchObject({ hour: 7, minute: 50 });
+    // 5:45 sunrise + 30 minutes is still after 6:00.
+    expect(morningWindow({ year: 2026, month: 6, day: 10 }, late, sunriseAt(5, 45).sunrise)).not.toBeNull();
+  });
+
+  it('is off in the morning when mornings are disabled', () => {
+    const e = evaluateSchedule(zonedTime(2026, 11, 28, 6, 30, TZ), settings, rules, [], sun);
+    expect(e.scheduledOn).toBe(false);
+    expect(e.night.kind).toBe('evening');
+  });
+
+  it('runs a late night straight into the morning without an off edge', () => {
+    const lateNight = { ...morning, offTime: '06:30', offTimeWeekend: null };
+    const e = evaluateSchedule(zonedTime(2026, 11, 26, 6, 15, TZ), lateNight, rules, [], sun);
+    expect(e.scheduledOn).toBe(true);
+    expect(localParts(e.nextEdge, TZ)).toMatchObject({ day: 26, hour: 7, minute: 20 });
   });
 });
 

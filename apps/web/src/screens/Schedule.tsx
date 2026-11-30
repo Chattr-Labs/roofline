@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { describeMatch, yearSpans, type DateMatch, type HolidayDate, type ScheduleRule, type TargetRef } from '@roofline/shared';
+import { describeMatch, yearSpans, type DateMatch, type HolidayDate, type ScheduleRule, type Settings, type TargetRef } from '@roofline/shared';
 import { useSnap, useStore } from '../store.tsx';
 import { Dialog, Field, usePreviewCtx } from '../components/common.tsx';
 import { lookSwatch } from '../lib/preview.ts';
+import { formatHM, sunriseLabel } from '../lib/format.ts';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -319,6 +320,8 @@ export function Schedule() {
   const onValue = s.onTime.kind === 'time' ? 'time' : `sunset:${s.onTime.offsetMinutes}`;
   const sunsetOffsets = new Set([0, -30]);
   if (s.onTime.kind === 'sunset') sunsetOffsets.add(s.onTime.offsetMinutes);
+  const sunriseOffsets = new Set([0, 15, 30, s.morning.sunriseOffsetMinutes]);
+  const setMorning = (patch: Partial<Settings['morning']>) => act('PUT', '/api/settings', { morning: { ...s.morning, ...patch } });
 
   return (
     <div className="page">
@@ -419,6 +422,29 @@ export function Schedule() {
           <Field label="Turn off, Friday and Saturday">
             {(id) => <TimeInput id={id} value={s.offTimeWeekend ?? s.offTime} onCommit={(offTimeWeekend) => act('PUT', '/api/settings', { offTimeWeekend })} />}
           </Field>
+          <label className="check">
+            <input type="checkbox" checked={s.morning.enabled} onChange={(e) => setMorning({ enabled: e.target.checked })} />
+            Also turn on in the morning
+          </label>
+          {s.morning.enabled && (
+            <>
+              <Field label="Morning, turn on at">{(id) => <TimeInput id={id} value={s.morning.on} onCommit={(on) => setMorning({ on })} />}</Field>
+              <Field label="Morning, turn off">
+                {(id) => (
+                  <select id={id} className="select" value={s.morning.sunriseOffsetMinutes} onChange={(e) => void setMorning({ sunriseOffsetMinutes: Number(e.target.value) })}>
+                    {[...sunriseOffsets]
+                      .sort((a, b) => a - b)
+                      .map((o) => (
+                        <option key={o} value={o}>
+                          {sunriseLabel(o).replace(/^./, (c) => c.toUpperCase())}
+                        </option>
+                      ))}
+                  </select>
+                )}
+              </Field>
+              <p className="hint">On mornings when that comes before {formatHM(s.morning.on)}, the lights stay off.</p>
+            </>
+          )}
         </section>
         <section className="panel" style={{ gap: 12 }}>
           <h2 style={{ fontSize: 18 }}>Home Assistant</h2>
