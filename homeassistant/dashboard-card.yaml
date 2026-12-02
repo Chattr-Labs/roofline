@@ -1,4 +1,4 @@
-# Example Home Assistant dashboard card for Roofline (matches design/HomeAssistant.dc.html).
+# Example Home Assistant dashboard card for Roofline.
 # Roofline publishes these entities over MQTT discovery once MQTT_URL is set.
 # Entity ids follow the object ids Roofline publishes; check Settings > Entities if yours differ.
 type: vertical-stack

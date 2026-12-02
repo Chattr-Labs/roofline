@@ -108,7 +108,8 @@ apps/web/           React app (Vite)
 packages/shared/    Types, look-to-WLED compiler, schedule logic, scan encoder/decoder (pure, tested)
 packages/mock-wled/ Fake controller (JSON API, live stream, palette uploads, DDP, fake camera)
 packages/fx-wasm/   WLED's effect engine (submodule, unmodified) compiled to WebAssembly
-design/             The mockups the UI follows
+scripts/            Controller check, scan re-decoder, effect color measurement
+docs/               How it works, WLED API notes, screenshots
 ```
 
 ```sh
@@ -118,8 +119,9 @@ pnpm build       # web app into apps/web/dist, served by the server
 ```
 
 The server and shared code run directly on Node's TypeScript type stripping; there is no build
-step outside the web app. See [HANDOFF.md](HANDOFF.md) for the design rationale, data model and
-what was verified on real hardware.
+step outside the web app. See [docs/architecture.md](docs/architecture.md) for the design rationale,
+data model and how each part works, and [docs/wled.md](docs/wled.md) for the WLED API and what was
+verified on real hardware.
 
 ## Contributing
 

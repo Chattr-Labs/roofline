@@ -1,4 +1,4 @@
-// Camera scan (HANDOFF section 8). Step 1 sets up the camera and takes the background photo;
+// Camera scan (docs/architecture.md). Step 1 sets up the camera and takes the background photo;
 // step 2 runs a step-locked loop (server shows pattern k, we wait, grab a frame) and decodes
 // each pass as soon as its frames are in; step 3 is the map review screen.
 
