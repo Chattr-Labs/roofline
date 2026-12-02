@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { paletteCss, resolveLookSegment, type Look, type Palette, type Roofline } from '@roofline/shared';
+import { paletteCss, resolveLookSegment, simulateSegment, type Look, type Palette, type Roofline } from '@roofline/shared';
 import { useSnap } from '../store.tsx';
 import { SubTabs, useFavoritePalettes, useFxSlot, usePreviewCtx } from '../components/common.tsx';
 import { PaletteEditor } from '../components/PaletteEditor.tsx';
 import { BrowsePalettes } from '../components/BrowsePalettes.tsx';
-import { lookSegments, lookSummary, segmentSwatch, simulateFrame, totalLeds } from '../lib/preview.ts';
-import { fxPreview, previewSegments } from '../lib/fxPreview.ts';
+import { lookSegments, lookSummary, segmentStops, segmentSwatch } from '../lib/preview.ts';
+import { CARD_LEDS, cardSegment, fxPreview } from '../lib/fxPreview.ts';
 
 const ANIMATE_KEY = 'roofline-animate-looks';
 
@@ -130,9 +130,11 @@ export function Looks() {
 }
 
 /**
- * One bar per roofline, running WLED's real effects at the roofline's real length. A card only
- * takes room on the shared preview strip while it is on screen (WLED allows 32 segments in all);
- * a card that does not fit runs the approximation instead.
+ * One bar per roofline, running WLED's real effects on the same short strip as the effect cards
+ * in the look editor, so a look reads here the way it did when its effect was picked. (At a
+ * roofline's real length, hundreds of LEDs squeezed into a small bar, most effects look nothing
+ * like their card.) A card only takes room on the shared preview strip while it is on screen
+ * (WLED allows 32 segments in all); a card that does not fit runs the approximation instead.
  */
 function AnimatedBars({ look, ordered }: { look: Look; ordered: Roofline[] }) {
   const snap = useSnap();
@@ -147,47 +149,47 @@ function AnimatedBars({ look, ordered }: { look: Look; ordered: Roofline[] }) {
     io.observe(el);
     return () => io.disconnect();
   }, []);
-  const ledCount = totalLeds(snap.rooflines, snap.controller.ledCount);
-  const slot = useFxSlot(visible ? ledCount : 0);
   const segments = useMemo(() => lookSegments(look, snap.rooflines), [look, snap.rooflines]);
+  const lit = ordered.filter((r) => segments[r.id]?.on);
+  const slot = useFxSlot(visible ? lit.length * CARD_LEDS : 0);
   useEffect(() => fxPreview.setPalettes(snap.palettes), [snap.palettes, slot.ready]);
   useEffect(() => {
-    if (slot.id) fxPreview.setSegments(slot.id, previewSegments(segments, snap.rooflines, snap.palettes, snap.sections, look.sections ?? {}));
-  }, [slot.id, slot.ready, segments, snap.rooflines, snap.palettes, snap.sections, look.sections]);
+    if (!slot.id) return;
+    fxPreview.setSegments(
+      slot.id,
+      lit.map((r, i) => ({ ...cardSegment(CARD_LEDS, segments[r.id]!, snap.palettes), start: i * CARD_LEDS, stop: (i + 1) * CARD_LEDS })),
+    );
+  });
 
-  const state = useRef({ segments, ordered, rooflines: snap.rooflines, ledCount, ctx, slot: slot.id });
-  state.current = { segments, ordered, rooflines: snap.rooflines, ledCount, ctx, slot: slot.id };
+  const state = useRef({ segments, lit, ctx, slot: slot.id });
+  state.current = { segments, lit, ctx, slot: slot.id };
   useEffect(() => {
     if (!visible) return;
     let raf = 0;
-    let buf: Uint8Array | undefined;
+    const buf = new Uint8Array(CARD_LEDS * 3);
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
       const st = state.current;
-      const px = (st.slot ? fxPreview.read(st.slot, now) : null) ?? (buf = simulateFrame(st.segments, st.rooflines, st.ledCount, now / 1000, st.ctx, buf));
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      for (const r of st.ordered) {
+      const wasm = st.slot ? fxPreview.read(st.slot, now) : null;
+      st.lit.forEach((r, idx) => {
         const c = canvases.current.get(r.id);
-        if (!c) continue;
-        const w = Math.round(c.clientWidth * dpr);
-        const h = Math.round(c.clientHeight * dpr);
-        if (!w || !h) continue;
-        if (c.width !== w || c.height !== h) {
-          c.width = w;
-          c.height = h;
+        if (!c) return;
+        let px: Uint8Array;
+        if (wasm) px = wasm.subarray(idx * CARD_LEDS * 3, (idx + 1) * CARD_LEDS * 3);
+        else {
+          const seg = st.segments[r.id]!;
+          simulateSegment({ fx: seg.fx, sx: seg.sx, ix: seg.ix, colors: seg.colors, stops: segmentStops(seg, st.ctx), bri: 1, on: true }, CARD_LEDS, now / 1000, buf, 0);
+          px = buf;
         }
         const g = c.getContext('2d')!;
+        const w = c.width / CARD_LEDS;
         g.fillStyle = '#000';
-        g.fillRect(0, 0, w, h);
-        const n = r.count;
-        const step = w / n;
-        for (let i = 0; i < n; i++) {
-          const j = (r.start + i) * 3;
-          g.fillStyle = `rgb(${px[j] ?? 0},${px[j + 1] ?? 0},${px[j + 2] ?? 0})`;
-          // Leave a hairline between LEDs only when they are wide enough to see it.
-          g.fillRect(i * step, 0, step > 3 * dpr ? step - dpr : step + 0.5, h);
+        g.fillRect(0, 0, c.width, c.height);
+        for (let i = 0; i < CARD_LEDS; i++) {
+          g.fillStyle = `rgb(${px[i * 3]},${px[i * 3 + 1]},${px[i * 3 + 2]})`;
+          g.fillRect(Math.round(i * w), 0, Math.ceil(w) - 1, c.height);
         }
-      }
+      });
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
@@ -200,6 +202,8 @@ function AnimatedBars({ look, ordered }: { look: Look; ordered: Roofline[] }) {
           <canvas
             key={r.id}
             className="swatch bar"
+            width={240}
+            height={12}
             aria-hidden="true"
             ref={(c) => {
               if (c) canvases.current.set(r.id, c);

@@ -182,6 +182,9 @@ export function previewSegments(
   return state.seg.filter((s): s is WledSegmentOut => 'fx' in s);
 }
 
+/** LEDs on an effect card strip (the effect picker and the Looks page use the same length). */
+export const CARD_LEDS = 48;
+
 /** One plain segment (for effect cards). */
 export function cardSegment(len: number, seg: SegmentLook, palettes: Palette[]): WledSegmentOut {
   const one: Roofline = { id: 'card', name: '', start: 0, count: len, order: 0 };
