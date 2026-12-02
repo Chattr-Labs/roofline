@@ -77,7 +77,9 @@ hold no data, and the app shows a sign-in page until `/api/auth` says the browse
   survive restarts) and the password, so changing the password signs every device out.
 - Sessions are stateless: "Sign out" clears that browser's cookie only.
 - Ten wrong passwords from one address in 15 minutes lock that address out for the rest of the
-  window.
+  window. Behind a reverse proxy every visitor shares the proxy's address, so set `TRUST_PROXY`
+  (Fastify's `trustProxy`) to count visitors separately; otherwise ten wrong tries from anyone
+  lock everyone out for that window.
 - Home Assistant uses MQTT, so it is unaffected.
 
 ## House preview

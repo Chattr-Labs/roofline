@@ -1,4 +1,4 @@
-import Fastify from 'fastify';
+import Fastify, { type FastifyServerOptions } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -26,6 +26,8 @@ export interface AppConfig {
   allowedHosts?: string[];
   /** If set, the app asks for this password (ROOFLINE_PASSWORD or ROOFLINE_PASSWORD_FILE). */
   password?: string;
+  /** Fastify trustProxy (TRUST_PROXY): true, a hop count, or proxy addresses. Lets the sign-in limit see visitors' own addresses. */
+  trustProxy?: boolean | number | string[];
   logLevel?: string;
   /** Seed sample looks/palettes/schedule when the database is empty. */
   seed?: boolean;
@@ -47,10 +49,23 @@ export function configFromEnv(env = process.env): AppConfig {
     mqttPrefix: env.MQTT_PREFIX || undefined,
     allowedHosts: env.ALLOWED_HOSTS ? env.ALLOWED_HOSTS.split(',').map((h) => h.trim()).filter(Boolean) : undefined,
     password: env.ROOFLINE_PASSWORD || (env.ROOFLINE_PASSWORD_FILE ? readFileSync(env.ROOFLINE_PASSWORD_FILE, 'utf8').trim() : '') || undefined,
+    trustProxy: parseTrustProxy(env.TRUST_PROXY),
     logLevel: env.LOG_LEVEL ?? 'info',
     seed: env.SEED !== '0',
     applyOnStart: env.APPLY_ON_START !== '0',
   };
+}
+
+function parseTrustProxy(v: string | undefined): AppConfig['trustProxy'] {
+  if (!v) return undefined;
+  if (v === 'true') return true;
+  if (/^\d+$/.test(v)) return Number(v);
+  return v.split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+/** A hop count means: trust that many proxies nearest this server. */
+function trustProxyOption(v: AppConfig['trustProxy']): FastifyServerOptions['trustProxy'] {
+  return typeof v === 'number' ? (_addr: string, hop: number) => hop < v : (v ?? false);
 }
 
 export async function buildApp(cfg: AppConfig) {
@@ -71,7 +86,8 @@ export async function buildApp(cfg: AppConfig) {
   const client = new WledClient({ host, ddpPort, log });
   const engine = new Engine({ db, client, log, mock: !!mock, applyOnStart: cfg.applyOnStart, now: cfg.now });
 
-  const app = Fastify({ logger: false, bodyLimit: 4 * 1024 * 1024, forceCloseConnections: true });
+  const options: FastifyServerOptions = { logger: false, bodyLimit: 4 * 1024 * 1024, forceCloseConnections: true, trustProxy: trustProxyOption(cfg.trustProxy) };
+  const app = Fastify(options);
   const auth = createAuth({
     password: cfg.password,
     secret: () => {

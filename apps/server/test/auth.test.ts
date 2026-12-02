@@ -85,6 +85,12 @@ describe('ROOFLINE_PASSWORD on the server', () => {
     expect((await fetch(`${t.base}/api/looks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status).toBe(401);
     expect((await fetch(`${t.base}/api/health`)).status).toBe(200);
     expect(await t.api('GET', '/api/auth')).toEqual({ required: true, signedIn: false });
+    // Spellings the router treats as /api/snapshot must be locked too.
+    for (const path of ['/%61pi/snapshot', '/api/%73napshot', '/api/snapshot/', '/api/health/../snapshot']) {
+      const r = await fetch(new Request(`${t.base}${path}`));
+      expect([r.status, path]).toEqual([401, path]);
+    }
+    expect((await fetch(`${t.base}/api/%zz`)).status).toBe(400); // undecodable: refused before routing
 
     const ws = new WebSocket(`${t.base.replace('http', 'ws')}/api/ws`);
     const refused = await new Promise<number>((r) => ws.on('unexpected-response', (_req, res) => r(res.statusCode ?? 0)).on('error', () => r(-1)));
@@ -104,6 +110,19 @@ describe('ROOFLINE_PASSWORD on the server', () => {
 
     const out = await fetch(`${t.base}/api/logout`, { method: 'POST' });
     expect(out.headers.get('set-cookie')).toMatch(/Max-Age=0/);
+  });
+
+  it('TRUST_PROXY: the sign-in limit counts visitors behind a proxy separately', async () => {
+    const { configFromEnv } = await import('../src/app.ts');
+    expect(configFromEnv({ TRUST_PROXY: '1' }).trustProxy).toBe(1);
+    expect(configFromEnv({ TRUST_PROXY: '10.0.0.2, 10.0.0.3' }).trustProxy).toEqual(['10.0.0.2', '10.0.0.3']);
+    expect(configFromEnv({}).trustProxy).toBeUndefined();
+    t = await startTestApp({ seed: false, password: 'lights', trustProxy: true });
+    const from = (ip: string, password: string) =>
+      fetch(`${t.base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip }, body: JSON.stringify({ password }) });
+    for (let i = 0; i < 10; i++) await from('203.0.113.9', 'guess');
+    expect((await from('203.0.113.9', 'lights')).status).toBe(429);
+    expect((await from('198.51.100.4', 'lights')).status).toBe(200);
   });
 
   it('sessions survive a restart', async () => {

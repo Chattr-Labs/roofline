@@ -74,6 +74,7 @@ docker compose up -d --build
 | `MQTT_URL` | e.g. `mqtt://user:pass@homeassistant.local:1883` to enable Home Assistant |
 | `TZ`, `LATITUDE`, `LONGITUDE` | First-run defaults for sunset times (editable in Setup) |
 | `ROOFLINE_PASSWORD` | Optional. Ask for this password before showing anything; each device stays signed in for a year or until it changes. `ROOFLINE_PASSWORD_FILE` reads it from a file (Docker secrets) |
+| `TRUST_PROXY` | Behind a reverse proxy: `true`, the number of proxy hops, or the proxy's addresses. Then the password's limit of 10 wrong tries per 15 minutes counts each visitor separately instead of everyone behind the proxy together |
 | `ALLOWED_HOSTS` | Comma-separated host names to answer to, replacing the default: IPs, localhost, this machine's name and `.local`/`.lan`/`.ts.net` names |
 | `APPLY_ON_START` | `0` to not push state when the server starts |
 | `LOG_LEVEL` | `debug` logs every payload sent to WLED |

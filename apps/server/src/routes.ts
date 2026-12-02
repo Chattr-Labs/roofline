@@ -135,9 +135,20 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
       return reply.status(403).send({ error: 'Cross-origin request refused' });
     }
     // The web app's files are public (they hold no data); everything under /api is locked.
-    const path = req.url.split('?')[0];
-    if (auth?.required && path.startsWith('/api/') && !PUBLIC_API.has(path) && !auth.isSignedIn(req.headers.cookie)) {
-      return reply.status(401).send({ error: 'Sign in first' });
+    // Decide on the route the router matched, not the raw URL: the router decodes "%61pi" to
+    // "api", so a check on the URL text could be walked around. Unmatched /api paths stay locked.
+    if (auth?.required && !auth.isSignedIn(req.headers.cookie)) {
+      const route = req.routeOptions.url;
+      let locked = true;
+      if (route) locked = route.startsWith('/api/') && !PUBLIC_API.has(route);
+      else {
+        try {
+          locked = /^\/api\//i.test(decodeURIComponent(req.url.split('?')[0]).replace(/\/{2,}/g, '/'));
+        } catch {
+          /* undecodable: stays locked */
+        }
+      }
+      if (locked) return reply.status(401).send({ error: 'Sign in first' });
     }
   });
 
