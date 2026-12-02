@@ -48,7 +48,7 @@ describe('simulateFrame', () => {
 });
 
 describe('format', () => {
-  const base = { offTime: '23:00', offTimeWeekend: null, morning: { enabled: false, on: '06:00', sunriseOffsetMinutes: 0 }, latitude: 0, longitude: 0, timeZone: 'UTC', powerOwner: 'app' as const, fallbackLookId: null, brightnessCap: 255, transition: 0, scanBrightness: 40, favoriteEffects: [] };
+  const base = { offTime: '23:00', offTimeWeekend: null, morning: { enabled: false, on: '06:00', sunriseOffsetMinutes: 0 }, latitude: 0, longitude: 0, timeZone: 'UTC', powerOwner: 'app' as const, fallbackLookId: null, brightnessCap: 255, transition: 0, scanBrightness: 40, favoriteEffects: [], favoritePalettes: [] };
   it('formats times like the mockups', () => {
     expect(formatHM('23:00')).toBe('11:00 PM');
     expect(formatHM('00:00')).toBe('midnight');
