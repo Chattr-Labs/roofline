@@ -1,10 +1,10 @@
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router';
 import { StoreProvider, useStore } from './store.tsx';
 import { Nav, Toast } from './components/common.tsx';
 import { Tonight } from './screens/Tonight.tsx';
 import { Looks } from './screens/Looks.tsx';
 import { Playlists } from './screens/Playlists.tsx';
-import { Effects } from './screens/Effects.tsx';
+import { LookEditor } from './screens/LookEditor.tsx';
 import { Schedule } from './screens/Schedule.tsx';
 import { MapReview } from './screens/MapReview.tsx';
 import { Scan } from './screens/Scan.tsx';
@@ -29,10 +29,11 @@ function Shell() {
       <Routes>
         <Route path="/" element={<Tonight />} />
         <Route path="/looks" element={<Looks />} />
-        <Route path="/looks/:id" element={<Looks />} />
+        <Route path="/looks/:id" element={<LookEditor />} />
         <Route path="/playlists" element={<Playlists />} />
         <Route path="/playlists/:id" element={<Playlists />} />
-        <Route path="/effects" element={<Effects />} />
+        {/* The Effects screen became part of the look editor. */}
+        <Route path="/effects" element={<Navigate to="/looks/new" replace />} />
         <Route path="/schedule" element={<Schedule />} />
         <Route path="/map" element={<MapReview />} />
         <Route path="/scan" element={<Scan />} />

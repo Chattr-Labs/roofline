@@ -393,6 +393,9 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
       favoriteEffects: Array.isArray(b.favoriteEffects)
         ? [...new Set(b.favoriteEffects.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 255))].slice(0, 80)
         : s.favoriteEffects,
+      favoritePalettes: Array.isArray(b.favoritePalettes)
+        ? [...new Set(b.favoritePalettes.map(Number).filter((n) => Number.isInteger(n) && n >= 6 && n <= 255))].slice(0, 80)
+        : s.favoritePalettes,
     };
     db.saveSettings(next);
     await engine.apply('settings');

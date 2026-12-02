@@ -13,6 +13,7 @@ import {
   type RGB,
   type Roofline,
   type SegmentLook,
+  effectUsesPalette,
 } from '@roofline/shared';
 
 export interface PreviewContext {
@@ -50,7 +51,7 @@ export function segmentSwatch(seg: SegmentLook | null | undefined, ctx: PreviewC
   if (!seg || !seg.on) return '#39424F';
   if (seg.fx === 0) return cssColor(seg.colors[0]);
   const meta = ctx.effects[seg.fx];
-  if (meta && !meta.usesPalette) {
+  if (meta && !effectUsesPalette(meta)) {
     const cols = seg.colors.filter((c, i) => i === 0 || !isBlack(c));
     if (cols.length === 1) return cssColor(cols[0]);
     return `linear-gradient(90deg, ${cols.map((c, i) => `${cssColor(c)} ${(i / cols.length) * 100}% ${((i + 1) / cols.length) * 100}%`).join(', ')})`;

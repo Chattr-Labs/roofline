@@ -370,6 +370,13 @@ describe('favorite effects', () => {
     await t.api('PUT', '/api/settings', { transition: 1 });
     expect(t.db.getSettings().favoriteEffects).toEqual([28, 80, 2]);
   });
+  it('stores starred WLED palettes, built-ins only', async () => {
+    expect(t.db.getSettings().favoritePalettes.length).toBeGreaterThan(0);
+    const snap = await t.api('PUT', '/api/settings', { favoritePalettes: [48, 48, 5, 2, 300, 'x', 31] });
+    expect(snap.settings.favoritePalettes).toEqual([48, 31]);
+    await t.api('PUT', '/api/settings', { transition: 1 });
+    expect(t.db.getSettings().favoritePalettes).toEqual([48, 31]);
+  });
 });
 
 describe('per-section colors', () => {

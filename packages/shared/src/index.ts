@@ -7,3 +7,5 @@ export * from './scan.ts';
 export * from './scan-synth.ts';
 export * from './api.ts';
 export * from './simulate.ts';
+export * from './effects.ts';
+export * from './effect-colors.ts';

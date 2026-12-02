@@ -11,18 +11,22 @@ Roofline is not an official WLED product.
 | Looks and palettes | Schedule |
 | --- | --- |
 | ![Looks](docs/screenshots/looks.png) | ![Schedule](docs/screenshots/schedule.png) |
-| **Playlists** | **Effects** |
-| ![Playlists](docs/screenshots/playlists.png) | ![Effects](docs/screenshots/effects.png) |
+| **Playlists** | **Look editor** |
+| ![Playlists](docs/screenshots/playlists.png) | ![Look editor](docs/screenshots/look-editor.png) |
 
 ## What it does
 
 - **Tonight**: see the lights overlaid on a picture of your house, pick a look for both rooflines or just
   one, brightness, on/off, back to the schedule.
-- **Looks** say exactly what each roofline does (effect, every slider, palette, colors), with
-  "Same as upper". Named palettes; WLED's built-in palettes stay hidden unless you ask.
-- **Effects** browser with previews that never touch the lights, plus "Try on the real lights"
-  for 20 seconds. Previews run WLED's own effect code compiled to WebAssembly, pinned to the
-  controller's firmware release. Star your favorite effects to make them easier to find.
+- **Looks** say exactly what each roofline does (effect, every slider, palette, colors), the same on
+  both rooflines or different for each, and a named section can get its own look. Named palettes;
+  WLED's built-in palettes stay hidden unless you star them.
+- **Look editor**: one page to browse every effect with live strips, pick or create a palette, set
+  colors, motion and spacing, and watch it on the house, plus "Try on the real lights" for 20
+  seconds. Previews run WLED's own effect code compiled to WebAssembly, pinned to the controller's
+  firmware release. Each effect says where its colors come from (palette, palette plus a
+  background, your colors, or its own), and only the color slots it uses are shown. Star your
+  favorite effects to make them easier to find.
 - **Public effect gallery** at <https://rschuetzler.github.io/roofline/>. I was tired of standing
   in front of my house to figure out what each effect did.
 - **Playlists**: ordered with durations, fade, shuffle, repeat or hold. Run by the server.

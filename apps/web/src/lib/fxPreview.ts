@@ -41,6 +41,8 @@ class FxPreview {
   private forceApply = false;
   private paletteKey = '';
   failed = false;
+  /** While true every preview holds its last frame (see hold()). */
+  held = false;
   private readyListeners = new Set<Listener>();
 
   load(): Promise<FxEngine | null> {
@@ -132,10 +134,19 @@ class FxPreview {
     this.engine.setState({ seg });
   }
 
+  /**
+   * Freeze every preview on its last frame, e.g. while a speed slider is dragged: WLED works out
+   * an effect's position from time x speed, so each speed change mid-drag jumps the animation.
+   */
+  hold(on: boolean) {
+    this.held = on;
+  }
+
   /** The slot's pixels at time `ms` (performance.now()). Ticks the strip at most once per frame. */
   read(id: number, ms: number): Uint8Array | null {
     const slot = this.slots.get(id);
     if (!slot || !this.engine) return null;
+    if (this.held && this.frame && slot.fits) return this.frame.subarray(slot.offset * 3, (slot.offset + slot.leds) * 3);
     this.apply();
     if (!slot.fits) return null;
     if (ms !== this.frameAt) {

@@ -61,6 +61,22 @@ export function useFavorites() {
   return { favorites, isFavorite: (id: number) => favorites.includes(id), toggle };
 }
 
+/** Starred WLED built-in palettes (stored on the server), with a toggle. */
+export function useFavoritePalettes() {
+  const { snap, setSnap, call, showError } = useStore();
+  const favorites = snap?.settings.favoritePalettes ?? [];
+  const toggle = useCallback(
+    (id: number) => {
+      if (!snap) return;
+      const next = favorites.includes(id) ? favorites.filter((x) => x !== id) : [...favorites, id];
+      setSnap({ ...snap, settings: { ...snap.settings, favoritePalettes: next } });
+      call('PUT', '/api/settings', { favoritePalettes: next }).catch((e: Error) => showError(e.message));
+    },
+    [snap, favorites, setSnap, call, showError],
+  );
+  return { favorites, toggle };
+}
+
 /** Favorites first (in the order they were starred), then the rest in WLED order. */
 export function favoritesFirst<T extends { id: number }>(items: T[], favorites: number[]): T[] {
   const rank = new Map(favorites.map((id, i) => [id, i]));
@@ -104,7 +120,7 @@ export function Nav() {
       <span className="brand">Roofline</span>
       <div className="nav-links">
         {link('/', 'Tonight')}
-        {link('/looks', 'Looks', ['/playlists', '/effects'])}
+        {link('/looks', 'Looks', ['/playlists'])}
         {link('/schedule', 'Schedule')}
         {link('/map', 'Map', ['/scan'])}
         {link('/setup', 'Setup')}
@@ -117,7 +133,7 @@ export function Nav() {
   );
 }
 
-export function SubTabs({ current }: { current: 'looks' | 'playlists' | 'effects' }) {
+export function SubTabs({ current }: { current: 'looks' | 'playlists' }) {
   const item = (id: typeof current, to: string, label: string) =>
     current === id ? (
       <span style={{ padding: '10px 0', fontWeight: 600 }}>{label}</span>
@@ -128,7 +144,6 @@ export function SubTabs({ current }: { current: 'looks' | 'playlists' | 'effects
     <div className="subtabs">
       {item('looks', '/looks', 'Looks')}
       {item('playlists', '/playlists', 'Playlists')}
-      {item('effects', '/effects', 'Effects')}
     </div>
   );
 }
@@ -195,6 +210,8 @@ export function LiveHouse({
   maxHeight,
   preview,
   previewSections,
+  onFrame,
+  label: labelOverride,
 }: {
   sparse?: boolean;
   maxHeight?: number;
@@ -202,6 +219,10 @@ export function LiveHouse({
   preview?: Record<string, SegmentLook | null | undefined> | null;
   /** sectionId -> own look, for the previewed look. */
   previewSections?: Record<string, SegmentLook> | null;
+  /** Called with every frame drawn (RGB bytes for the whole strip). */
+  onFrame?: (px: Uint8Array) => void;
+  /** Overrides the corner label. */
+  label?: string;
 }) {
   const { snap, liveRef, liveAt, subscribeLive } = useStore();
   const ctx = usePreviewCtx();
@@ -229,10 +250,10 @@ export function LiveHouse({
     const secs = preview ? (previewSections ?? {}) : scheduledSections;
     if (slot.id) fxPreview.setSegments(slot.id, previewSegments(simulated, s.rooflines, s.palettes, s.sections, secs));
   }, [slot.id, slot.ready, simulated, s.rooflines, s.palettes, s.sections, preview, previewSections, scheduledSections]);
-  const stateRef = useRef({ preview, scheduled, ctx, s, ledCount, slot: slot.id });
-  stateRef.current = { preview, scheduled, ctx, s, ledCount, slot: slot.id };
-  const source: FrameSource = useCallback(
-    (t) => {
+  const stateRef = useRef({ preview, scheduled, ctx, s, ledCount, slot: slot.id, onFrame });
+  stateRef.current = { preview, scheduled, ctx, s, ledCount, slot: slot.id, onFrame };
+  const frameOf = useCallback(
+    (t: number): Uint8Array => {
       const st = stateRef.current;
       if (!st.preview) {
         const fresh = performance.now() - liveAt.current < 2000;
@@ -254,12 +275,21 @@ export function LiveHouse({
       }
       const wasm = st.slot ? fxPreview.read(st.slot, t * 1000) : null;
       if (wasm) return wasm;
+      if (fxPreview.held && buf.current) return buf.current;
       return (buf.current = simulateFrame(st.preview ?? st.scheduled, st.s.rooflines, st.ledCount, t, st.ctx, buf.current));
     },
     [liveAt, liveRef],
   );
+  const source: FrameSource = useCallback(
+    (t) => {
+      const px = frameOf(t);
+      stateRef.current.onFrame?.(px);
+      return px;
+    },
+    [frameOf],
+  );
   const usingLive = !preview && s.lightsOn && s.controller.online;
-  const label = preview ? 'Preview, not on the lights' : usingLive ? (s.controller.mock ? 'Live from the mock controller' : 'Live') : 'Lights are off: preview of tonight';
+  const label = labelOverride ? labelOverride : preview ? 'Preview, not on the lights' : usingLive ? (s.controller.mock ? 'Live from the mock controller' : 'Live') : 'Lights are off: preview of tonight';
   return (
     <House
       source={source}

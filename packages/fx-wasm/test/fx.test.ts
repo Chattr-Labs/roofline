@@ -94,4 +94,17 @@ describe.skipIf(!built)('WLED effects in WebAssembly', () => {
     fx.setState({ seg: Array.from({ length: 40 }, (_, i) => seg(i)) as never });
     expect(fx.tick(1000)).toHaveLength(1200);
   });
+
+  it('Chase with a palette: the palette fills the background and the foreground draws the dots', async () => {
+    const run = async (col: number[][]) => {
+      const fx = await createFxEngine(60);
+      fx.setState({ seg: [{ id: 0, start: 0, stop: 60, fx: 28, sx: 128, ix: 128, c1: 128, c2: 128, c3: 16, o1: false, o2: false, o3: false, pal: 9, col, on: true, bri: 255, rev: false, mi: false } as never] });
+      let f = fx.tick(1000);
+      for (let t = 1000; t < 2000; t += 25) f = fx.tick(t);
+      return [...f].join(',');
+    };
+    const gold = await run([[255, 170, 40], [0, 0, 0], [0, 0, 0]]);
+    expect(await run([[200, 0, 255], [0, 0, 0], [0, 0, 0]])).not.toBe(gold);
+    expect(await run([[255, 170, 40], [0, 255, 60], [0, 0, 0]])).toBe(gold);
+  });
 });

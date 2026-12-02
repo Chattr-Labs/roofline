@@ -191,6 +191,8 @@ export interface Settings {
   scanBrightness: number;
   /** WLED effect ids the owner actually uses, shown first in every effect picker. */
   favoriteEffects: number[];
+  /** WLED built-in palette ids the owner starred; they join the palette list next to their own. */
+  favoritePalettes: number[];
 }
 
 /** rooflineId -> what it shows. A playlist can be assigned to rooflines like a look. */
