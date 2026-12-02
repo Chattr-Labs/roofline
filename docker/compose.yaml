@@ -11,6 +11,7 @@ services:
       WLED_HOST: 192.168.x.x # the controller; use "mock" to try Roofline without hardware
       PORT: "8080"
       # MQTT_URL: mqtt://user:password@homeassistant.local:1883
+      # ROOFLINE_PASSWORD: choose-one # optional: ask for a password before showing anything
       TZ: America/New_York
       LATITUDE: "0.0"
       LONGITUDE: "0.0"

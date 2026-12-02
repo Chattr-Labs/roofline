@@ -9,6 +9,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Fired when the server says to sign in (the optional password); the auth gate re-checks. */
+export const LOCKED_EVENT = 'roofline:locked';
+
 export async function request<T = AppSnapshot>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
@@ -17,6 +20,7 @@ export async function request<T = AppSnapshot>(method: string, path: string, bod
   });
   const text = await res.text();
   const json = text ? JSON.parse(text) : null;
+  if (res.status === 401 && path !== '/api/login') window.dispatchEvent(new Event(LOCKED_EVENT));
   if (!res.ok) throw new ApiError(res.status, json?.error ?? res.statusText);
   return json as T;
 }
@@ -95,7 +99,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ws.onclose = () => {
         setConnected(false);
         if (wsRef.current === ws) wsRef.current = null;
-        if (!stopped) retry = window.setTimeout(open, 2000);
+        if (!stopped) {
+          // A refused socket may mean the session ran out: let the auth gate check.
+          window.dispatchEvent(new Event(LOCKED_EVENT));
+          retry = window.setTimeout(open, 2000);
+        }
       };
     };
     open();

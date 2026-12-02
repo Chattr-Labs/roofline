@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router';
 import { StoreProvider, useStore } from './store.tsx';
+import { AuthGate } from './auth.tsx';
 import { Nav, Toast } from './components/common.tsx';
 import { Tonight } from './screens/Tonight.tsx';
 import { Looks } from './screens/Looks.tsx';
@@ -48,9 +49,11 @@ function Shell() {
 export function App() {
   return (
     <BrowserRouter>
-      <StoreProvider>
-        <Shell />
-      </StoreProvider>
+      <AuthGate>
+        <StoreProvider>
+          <Shell />
+        </StoreProvider>
+      </AuthGate>
     </BrowserRouter>
   );
 }

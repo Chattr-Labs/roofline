@@ -73,6 +73,7 @@ docker compose up -d --build
 | `DATA_DIR` | SQLite database and photos (default `/data` in Docker). Back it up. |
 | `MQTT_URL` | e.g. `mqtt://user:pass@homeassistant.local:1883` to enable Home Assistant |
 | `TZ`, `LATITUDE`, `LONGITUDE` | First-run defaults for sunset times (editable in Setup) |
+| `ROOFLINE_PASSWORD` | Optional. Ask for this password before showing anything; each device stays signed in for a year or until it changes. `ROOFLINE_PASSWORD_FILE` reads it from a file (Docker secrets) |
 | `ALLOWED_HOSTS` | Comma-separated host names to answer to, replacing the default: IPs, localhost, this machine's name and `.local`/`.lan`/`.ts.net` names |
 | `APPLY_ON_START` | `0` to not push state when the server starts |
 | `LOG_LEVEL` | `debug` logs every payload sent to WLED |
@@ -85,6 +86,9 @@ Notes:
   behind your reverse proxy, or run `tailscale serve --bg 8080` and open the `https://….ts.net`
   address on your phone.
 - Give the controller a fixed IP address.
+- With `ROOFLINE_PASSWORD` set, use HTTPS if Roofline is reachable from outside your home: over
+  plain HTTP the password and session cookie cross the network unencrypted. Home Assistant talks
+  to Roofline over MQTT, so it needs no password.
 - The root `docker-compose.yml` is an example homelab setup: a Portainer stack behind a shared
   Traefik router, limited to the home network. It builds without the WLED submodule checked out
   (the Dockerfile fetches the pinned commit).

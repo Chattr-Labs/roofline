@@ -65,6 +65,21 @@ SQLite, one file in `DATA_DIR`. Nested config is stored as JSON columns.
 Rooflines are contiguous LED ranges defined in the app. The app writes them to WLED as segments on
 every apply; it never trusts the segments it finds there.
 
+## Password (optional)
+
+Off unless `ROOFLINE_PASSWORD` (or `ROOFLINE_PASSWORD_FILE`) is set (`apps/server/src/auth.ts`).
+Then everything under `/api`, including the WebSocket, needs a session cookie, except
+`/api/health`, `/api/auth`, `/api/login` and `/api/logout`. The web app's files stay public: they
+hold no data, and the app shows a sign-in page until `/api/auth` says the browser is signed in.
+
+- The cookie is `v1.<expiry>.<HMAC>`, HttpOnly and SameSite=Lax (Secure over HTTPS), valid for a
+  year. The HMAC key comes from a random per-install secret (`authSecret` in `kv`, so sessions
+  survive restarts) and the password, so changing the password signs every device out.
+- Sessions are stateless: "Sign out" clears that browser's cookie only.
+- Ten wrong passwords from one address in 15 minutes lock that address out for the rest of the
+  window.
+- Home Assistant uses MQTT, so it is unaffected.
+
 ## House preview
 
 - Canvas 2D over the house photo. Each LED is a small radial glow drawn with additive blending at its

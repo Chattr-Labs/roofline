@@ -1,9 +1,10 @@
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startMockWled, type MockWled } from '@roofline/mock-wled';
+import { createAuth, newSecret } from './auth.ts';
 import { openDb } from './db.ts';
 import { Engine } from './engine.ts';
 import { createLogger, type Logger } from './log.ts';
@@ -23,6 +24,8 @@ export interface AppConfig {
   mqttPrefix?: string;
   /** Host names the server answers to (comma-separated ALLOWED_HOSTS). Empty = any. */
   allowedHosts?: string[];
+  /** If set, the app asks for this password (ROOFLINE_PASSWORD or ROOFLINE_PASSWORD_FILE). */
+  password?: string;
   logLevel?: string;
   /** Seed sample looks/palettes/schedule when the database is empty. */
   seed?: boolean;
@@ -43,6 +46,7 @@ export function configFromEnv(env = process.env): AppConfig {
     mqttUrl: env.MQTT_URL || undefined,
     mqttPrefix: env.MQTT_PREFIX || undefined,
     allowedHosts: env.ALLOWED_HOSTS ? env.ALLOWED_HOSTS.split(',').map((h) => h.trim()).filter(Boolean) : undefined,
+    password: env.ROOFLINE_PASSWORD || (env.ROOFLINE_PASSWORD_FILE ? readFileSync(env.ROOFLINE_PASSWORD_FILE, 'utf8').trim() : '') || undefined,
     logLevel: env.LOG_LEVEL ?? 'info',
     seed: env.SEED !== '0',
     applyOnStart: env.APPLY_ON_START !== '0',
@@ -68,7 +72,16 @@ export async function buildApp(cfg: AppConfig) {
   const engine = new Engine({ db, client, log, mock: !!mock, applyOnStart: cfg.applyOnStart, now: cfg.now });
 
   const app = Fastify({ logger: false, bodyLimit: 4 * 1024 * 1024, forceCloseConnections: true });
-  registerRoutes(app, { engine, dataDir: cfg.dataDir, mockUrl: mock ? `http://${host}` : null, allowedHosts: cfg.allowedHosts });
+  const auth = createAuth({
+    password: cfg.password,
+    secret: () => {
+      let s = db.getKv<string | null>('authSecret', null);
+      if (!s) db.setKv('authSecret', (s = newSecret()));
+      return s;
+    },
+  });
+  if (auth.required) log.info('Password required (ROOFLINE_PASSWORD is set)');
+  registerRoutes(app, { engine, dataDir: cfg.dataDir, mockUrl: mock ? `http://${host}` : null, allowedHosts: cfg.allowedHosts, auth });
 
   const here = fileURLToPath(new URL('.', import.meta.url));
   const webDist = cfg.webDist ?? resolve(here, '../../web/dist');

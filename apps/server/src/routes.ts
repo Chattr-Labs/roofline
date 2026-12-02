@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { isIP } from 'node:net';
@@ -24,6 +24,7 @@ import {
 } from '@roofline/shared';
 import type { Engine } from './engine.ts';
 import { releaseSlot } from './palette-sync.ts';
+import type { Auth } from './auth.ts';
 
 export interface RouteOptions {
   /** If set, only these Host header values are served (defends against DNS rebinding). */
@@ -32,7 +33,12 @@ export interface RouteOptions {
   dataDir: string;
   /** Mock controller base URL, for the fake camera. */
   mockUrl: string | null;
+  /** Optional password (ROOFLINE_PASSWORD). Without it, or with no password set, nothing is locked. */
+  auth?: Auth;
 }
+
+/** API paths that work without signing in: nothing in them is private. */
+const PUBLIC_API = new Set(['/api/health', '/api/auth', '/api/login', '/api/logout']);
 
 class HttpError extends Error {
   status: number;
@@ -92,7 +98,7 @@ function cleanSegment(raw: unknown): SegmentLook {
 }
 
 export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
-  const { engine, dataDir } = opts;
+  const { engine, dataDir, auth } = opts;
   const db = engine.db;
   const targetExists = (t: TargetRef) =>
     t.kind === 'look' ? db.listLooks().some((l) => l.id === t.id) : db.listPlaylists().some((p) => p.id === t.id);
@@ -128,6 +134,29 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
     if (req.method !== 'GET' && req.method !== 'HEAD' && !sameOrigin(req.headers.origin, req.headers.host)) {
       return reply.status(403).send({ error: 'Cross-origin request refused' });
     }
+    // The web app's files are public (they hold no data); everything under /api is locked.
+    const path = req.url.split('?')[0];
+    if (auth?.required && path.startsWith('/api/') && !PUBLIC_API.has(path) && !auth.isSignedIn(req.headers.cookie)) {
+      return reply.status(401).send({ error: 'Sign in first' });
+    }
+  });
+
+  // ---------- password (optional) ----------
+
+  const secure = (req: FastifyRequest) => req.protocol === 'https' || String(req.headers['x-forwarded-proto'] ?? '').startsWith('https');
+  app.get('/api/health', async () => ({ ok: true }));
+  app.get('/api/auth', async (req) => ({ required: !!auth?.required, signedIn: !auth?.required || auth.isSignedIn(req.headers.cookie) }));
+  app.post('/api/login', async (req, reply) => {
+    if (!auth?.required) return { ok: true };
+    const r = auth.signIn((req.body as { password?: unknown } | null)?.password, req.ip);
+    if (r.ok) return reply.header('set-cookie', r.cookie(secure(req))).send({ ok: true });
+    if (r.retryAfter) return reply.status(429).header('retry-after', String(r.retryAfter)).send({ error: `Too many tries. Wait ${Math.ceil(r.retryAfter / 60)} minutes.` });
+    engine.log.warn(`wrong password from ${req.ip}`);
+    return reply.status(401).send({ error: 'Wrong password' });
+  });
+  app.post('/api/logout', async (req, reply) => {
+    if (auth?.required) reply.header('set-cookie', auth.signOutCookie(secure(req)));
+    return reply.send({ ok: true });
   });
 
   // ---------- read ----------
@@ -588,6 +617,11 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
     if (!req.url?.startsWith('/api/ws')) return;
     if (!hostAllowed(req.headers.host) || !sameOrigin(req.headers.origin, req.headers.host)) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    if (auth?.required && !auth.isSignedIn(req.headers.cookie)) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
       socket.destroy();
       return;
     }

@@ -12,8 +12,8 @@ function middayClock() {
   return () => new Date(Date.now() + offset);
 }
 
-export async function startTestApp(opts: { seed?: boolean; mqttUrl?: string; debug?: boolean } = {}) {
-  const dataDir = mkdtempSync(join(tmpdir(), 'roofline-test-'));
+export async function startTestApp(opts: { seed?: boolean; mqttUrl?: string; debug?: boolean; password?: string; dataDir?: string } = {}) {
+  const dataDir = opts.dataDir ?? mkdtempSync(join(tmpdir(), 'roofline-test-'));
   const built = await buildApp({
     port: 0,
     host: '127.0.0.1',
@@ -21,6 +21,7 @@ export async function startTestApp(opts: { seed?: boolean; mqttUrl?: string; deb
     wledHost: 'mock',
     seed: opts.seed ?? true,
     mqttUrl: opts.mqttUrl,
+    password: opts.password,
     logger: opts.debug ? createLogger('debug') : silentLogger,
     webDist: join(dataDir, 'no-web'),
     now: middayClock(),
@@ -43,9 +44,10 @@ export async function startTestApp(opts: { seed?: boolean; mqttUrl?: string; deb
     base,
     api,
     mockState: () => built.mock!.state,
-    async close() {
+    dataDir,
+    async close(keepData = false) {
       await built.close();
-      rmSync(dataDir, { recursive: true, force: true });
+      if (!keepData) rmSync(dataDir, { recursive: true, force: true });
     },
   };
 }
