@@ -5,22 +5,10 @@ import { request, useSnap, useStore } from '../store.tsx';
 import { simulateFrame, totalLeds, type PreviewContext } from '../lib/preview.ts';
 import { House, type FrameSource } from './House.tsx';
 import { fxPreview, previewSegments } from '../lib/fxPreview.ts';
+import { useFxSlot } from '../lib/useFxSlot.ts';
 
-/** A block of LEDs on the shared WebAssembly strip, for as long as the component is mounted. */
-export function useFxSlot(leds: number) {
-  const [id, setId] = useState(0);
-  const [ready, setReady] = useState(fxPreview.ready);
-  useEffect(() => {
-    const slotId = fxPreview.register(leds);
-    setId(slotId);
-    const off = fxPreview.onReady(() => setReady(true));
-    return () => {
-      off();
-      fxPreview.unregister(slotId);
-    };
-  }, [leds]);
-  return { id, ready };
-}
+export { Dialog } from './Dialog.tsx';
+export { useFxSlot };
 
 export function usePreviewCtx(): PreviewContext {
   const { snap, catalog } = useStore();
@@ -75,12 +63,6 @@ export function useFavoritePalettes() {
     [snap, favorites, setSnap, call, showError],
   );
   return { favorites, toggle };
-}
-
-/** Favorites first (in the order they were starred), then the rest in WLED order. */
-export function favoritesFirst<T extends { id: number }>(items: T[], favorites: number[]): T[] {
-  const rank = new Map(favorites.map((id, i) => [id, i]));
-  return [...items].sort((a, b) => (rank.get(a.id) ?? 1e6 + a.id) - (rank.get(b.id) ?? 1e6 + b.id));
 }
 
 export interface MapData {
@@ -303,26 +285,5 @@ export function LiveHouse({
       maxHeight={maxHeight}
       overlay={<span className="overlay">{label}</span>}
     />
-  );
-}
-
-export function Dialog({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
-  return (
-    <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog panel" role="dialog" aria-modal="true" aria-label={title}>
-        <div className="row between">
-          <h2 style={{ fontSize: 18 }}>{title}</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Close">
-            ✕
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
   );
 }

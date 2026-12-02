@@ -124,7 +124,7 @@ export function Looks() {
         </section>
       </main>
       {paletteEdit && <PaletteEditor palette={paletteEdit === 'new' ? null : paletteEdit} onClose={() => setPaletteEdit(null)} />}
-      {browse && <BrowsePalettes builtins={ctx.builtins} onClose={() => setBrowse(false)} />}
+      {browse && <BrowsePalettes builtins={ctx.builtins} favorites={favorites} onToggle={toggle} onClose={() => setBrowse(false)} />}
     </div>
   );
 }

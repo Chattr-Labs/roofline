@@ -1,10 +1,22 @@
 import { useState } from 'react';
 import { paletteCss, type BuiltinPalette } from '@roofline/shared';
-import { Dialog, useFavoritePalettes } from './common.tsx';
+import { Dialog } from './Dialog.tsx';
 
 /** Every WLED built-in palette with a star; starred ones join the palette lists. */
-export function BrowsePalettes({ builtins, onClose, onUse }: { builtins: BuiltinPalette[]; onClose: () => void; onUse?: (id: number) => void }) {
-  const { favorites, toggle } = useFavoritePalettes();
+export function BrowsePalettes({
+  builtins,
+  favorites,
+  onToggle: toggle,
+  onClose,
+  onUse,
+}: {
+  builtins: BuiltinPalette[];
+  /** Starred palette ids. */
+  favorites: number[];
+  onToggle: (id: number) => void;
+  onClose: () => void;
+  onUse?: (id: number) => void;
+}) {
   const [q, setQ] = useState('');
   const list = builtins.filter((b) => b.id >= 6 && !b.slotBased && b.stops && b.name.toLowerCase().includes(q.trim().toLowerCase()));
   return (
