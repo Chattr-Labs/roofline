@@ -161,7 +161,10 @@ export function registerRoutes(app: FastifyInstance, opts: RouteOptions) {
     if (!auth?.required) return { ok: true };
     const r = auth.signIn((req.body as { password?: unknown } | null)?.password, req.ip);
     if (r.ok) return reply.header('set-cookie', r.cookie(secure(req))).send({ ok: true });
-    if (r.retryAfter) return reply.status(429).header('retry-after', String(r.retryAfter)).send({ error: `Too many tries. Wait ${Math.ceil(r.retryAfter / 60)} minutes.` });
+    if (r.retryAfter) {
+      const wait = r.retryAfter < 60 ? 'a few seconds' : `${Math.ceil(r.retryAfter / 60)} minutes`;
+      return reply.status(429).header('retry-after', String(r.retryAfter)).send({ error: `Too many sign-in attempts. Try again in ${wait}.` });
+    }
     engine.log.warn(`wrong password from ${req.ip}`);
     return reply.status(401).send({ error: 'Wrong password' });
   });

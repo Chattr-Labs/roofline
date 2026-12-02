@@ -56,6 +56,21 @@ describe('session tokens', () => {
     clock = 1_000_000;
   });
 
+  it('many addresses guessing slows everyone to one attempt a second, without locking out the right password', () => {
+    const a = make();
+    for (let i = 0; i < 50; i++) expect(a.signIn('nope', `10.0.${i >> 8}.${i & 255}`).ok).toBe(false);
+    expect(a.signIn('nope', '10.1.0.1')).toEqual({ ok: false }); // first attempt this second is checked
+    const throttled = a.signIn('hunter2', '10.1.0.2');
+    expect(throttled.ok).toBe(false);
+    expect(!throttled.ok && throttled.retryAfter).toBe(1);
+    clock += 1000;
+    expect(a.signIn('hunter2', '10.1.0.2').ok).toBe(true);
+    clock += 15 * 60_000;
+    expect(a.signIn('hunter2', '10.1.0.3').ok).toBe(true);
+    expect(a.signIn('hunter2', '10.1.0.4').ok).toBe(true); // window passed: no throttle
+    clock = 1_000_000;
+  });
+
   it('cookies are HttpOnly, SameSite=Lax, and Secure over HTTPS', () => {
     const r = make().signIn('hunter2', 'ip');
     if (!r.ok) throw new Error();
@@ -115,9 +130,10 @@ describe('ROOFLINE_PASSWORD on the server', () => {
   it('TRUST_PROXY: the sign-in limit counts visitors behind a proxy separately', async () => {
     const { configFromEnv } = await import('../src/app.ts');
     expect(configFromEnv({ TRUST_PROXY: '1' }).trustProxy).toBe(1);
+    expect(() => configFromEnv({ TRUST_PROXY: 'true' })).toThrow(/fake their address/);
     expect(configFromEnv({ TRUST_PROXY: '10.0.0.2, 10.0.0.3' }).trustProxy).toEqual(['10.0.0.2', '10.0.0.3']);
     expect(configFromEnv({}).trustProxy).toBeUndefined();
-    t = await startTestApp({ seed: false, password: 'lights', trustProxy: true });
+    t = await startTestApp({ seed: false, password: 'lights', trustProxy: 1 });
     const from = (ip: string, password: string) =>
       fetch(`${t.base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip }, body: JSON.stringify({ password }) });
     for (let i = 0; i < 10; i++) await from('203.0.113.9', 'guess');

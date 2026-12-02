@@ -12,7 +12,7 @@ function middayClock() {
   return () => new Date(Date.now() + offset);
 }
 
-export async function startTestApp(opts: { seed?: boolean; mqttUrl?: string; debug?: boolean; password?: string; trustProxy?: boolean; dataDir?: string } = {}) {
+export async function startTestApp(opts: { seed?: boolean; mqttUrl?: string; debug?: boolean; password?: string; trustProxy?: number | string[]; dataDir?: string } = {}) {
   const dataDir = opts.dataDir ?? mkdtempSync(join(tmpdir(), 'roofline-test-'));
   const built = await buildApp({
     port: 0,

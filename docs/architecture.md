@@ -78,8 +78,11 @@ hold no data, and the app shows a sign-in page until `/api/auth` says the browse
 - Sessions are stateless: "Sign out" clears that browser's cookie only.
 - Ten wrong passwords from one address in 15 minutes lock that address out for the rest of the
   window. Behind a reverse proxy every visitor shares the proxy's address, so set `TRUST_PROXY`
-  (Fastify's `trustProxy`) to count visitors separately; otherwise ten wrong tries from anyone
-  lock everyone out for that window.
+  (Fastify's `trustProxy`: a hop count or the proxies' addresses, never `true`) to count visitors
+  separately; otherwise ten wrong tries from anyone lock everyone out for that window.
+- Addresses can be faked or rotated, so past 50 wrong passwords in the window from anywhere,
+  sign-in slows to one attempt per second overall (attempts in between get 429 without being
+  checked). A correct password still gets in. At most 10,000 addresses are tracked.
 - Home Assistant uses MQTT, so it is unaffected.
 
 ## House preview

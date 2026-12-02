@@ -26,8 +26,8 @@ export interface AppConfig {
   allowedHosts?: string[];
   /** If set, the app asks for this password (ROOFLINE_PASSWORD or ROOFLINE_PASSWORD_FILE). */
   password?: string;
-  /** Fastify trustProxy (TRUST_PROXY): true, a hop count, or proxy addresses. Lets the sign-in limit see visitors' own addresses. */
-  trustProxy?: boolean | number | string[];
+  /** Fastify trustProxy (TRUST_PROXY): a hop count or proxy addresses. Lets the sign-in limit see visitors' own addresses. */
+  trustProxy?: number | string[];
   logLevel?: string;
   /** Seed sample looks/palettes/schedule when the database is empty. */
   seed?: boolean;
@@ -56,10 +56,13 @@ export function configFromEnv(env = process.env): AppConfig {
   };
 }
 
+/** TRUST_PROXY: a hop count or the proxies' addresses. Not "true", which believes any client's claimed address. */
 function parseTrustProxy(v: string | undefined): AppConfig['trustProxy'] {
   if (!v) return undefined;
-  if (v === 'true') return true;
-  if (/^\d+$/.test(v)) return Number(v);
+  if (/^(true|false)$/i.test(v.trim())) {
+    throw new Error('TRUST_PROXY must be the number of proxies in front of Roofline (usually 1) or their addresses, not true/false: "true" would let anyone fake their address');
+  }
+  if (/^\d+$/.test(v.trim())) return Number(v);
   return v.split(',').map((s) => s.trim()).filter(Boolean);
 }
 
