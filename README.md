@@ -28,7 +28,8 @@ Roofline is not an official WLED product.
   background, your colors, or its own), and only the color slots it uses are shown. Star your
   favorite effects to make them easier to find.
 - **Public effect gallery** at <https://rschuetzler.github.io/roofline/>. I was tired of standing
-  in front of my house to figure out what each effect did.
+  in front of my house to figure out what each effect did. It has the look editor's controls
+  (palettes against colors, lights per pixel, dark gap) on a sample house, no controller needed.
 - **Playlists**: ordered with durations, fade, shuffle, repeat or hold. Run by the server.
 - **Schedule**: date rules by priority (e.g. day after Thanksgiving to Jan 1), Home Assistant
   triggers ("game day"), a fallback look, on at sunset, off at a set time (later on weekends),

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultSegmentLook, type Look, type Roofline } from '@roofline/shared';
 import { lookSummary, segmentSwatch, simulateFrame, totalLeds, type PreviewContext } from '../src/lib/preview.ts';
-import { formatHM, minutesLabel, onOffSummary, onTimeLabel } from '../src/lib/format.ts';
-import { favoritesFirst } from '../src/components/common.tsx';
+import { favoritesFirst, formatHM, minutesLabel, onOffSummary, onTimeLabel } from '../src/lib/format.ts';
 import { viewBox } from '../src/components/House.tsx';
 
 const ctx: PreviewContext = {

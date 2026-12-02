@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import { bandedStops, cssColor, fromHex, paletteCss, toHex, type Palette, type PaletteStop, type RGB } from '@roofline/shared';
 import { useStore } from '../store.tsx';
 import { Dialog, Field } from './common.tsx';
+import { ColorInput } from './ColorInput.tsx';
+
+export { ColorInput };
 
 /** Hex text field you can type into: commits when the text is a full colour. */
 export function HexInput({ value, onChange }: { value: RGB; onChange: (c: RGB) => void }) {
@@ -20,10 +23,6 @@ export function HexInput({ value, onChange }: { value: RGB; onChange: (c: RGB) =
       spellCheck={false}
     />
   );
-}
-
-export function ColorInput({ value, onChange, id, label = 'Color' }: { value: RGB; onChange: (c: RGB) => void; id?: string; label?: string }) {
-  return <input id={id} type="color" value={cssColor(value)} onChange={(e) => onChange(fromHex(e.target.value))} aria-label={label} />;
 }
 
 /** Recover the colour list from stops made by this editor. */

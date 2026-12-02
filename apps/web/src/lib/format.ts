@@ -45,3 +45,9 @@ export function minutesLabel(seconds: number): string {
   if (seconds % 60 === 0) return `${seconds / 60} minute${seconds === 60 ? '' : 's'}`;
   return `${seconds} seconds`;
 }
+
+/** Favorites first (in the order they were starred), then the rest in WLED order. */
+export function favoritesFirst<T extends { id: number }>(items: T[], favorites: number[]): T[] {
+  const rank = new Map(favorites.map((id, i) => [id, i]));
+  return [...items].sort((a, b) => (rank.get(a.id) ?? 1e6 + a.id) - (rank.get(b.id) ?? 1e6 + b.id));
+}

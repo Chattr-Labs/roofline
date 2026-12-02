@@ -123,6 +123,13 @@ built-in palettes stay hidden unless starred (`favoritePalettes` in settings, sy
 devices like favorite effects). Favorite effects lead every effect list in the app; the public
 gallery keeps them per browser.
 
+**Shared with the gallery.** The editor's panels (effect grid, colors and palette, motion and
+pixel pattern, close-up) live in `apps/web/src/components/LookControls.tsx` and take favorites and
+palettes as props, so the public gallery (`apps/web/src/gallery/Gallery.tsx`) uses the same ones
+without a server: one look on both rooflines of a sample house, WLED's built-in palettes from the
+pinned fixtures, a few named palettes standing in for the owner's, stars kept per browser, and the
+whole look in the URL. Keep LookControls free of the store so the gallery bundle stays static.
+
 ## Camera scan
 
 A phone on a tripod maps every pixel's position. The rooflines have many peaks and valleys, so
