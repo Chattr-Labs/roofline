@@ -1,4 +1,4 @@
-// Check the assumptions in HANDOFF section 6 against a real controller.
+// Check the assumptions in docs/wled.md against a real controller.
 //
 //   node scripts/verify-wled.ts 192.168.x.x            read-only checks
 //   node scripts/verify-wled.ts 192.168.x.x --write    also write tests (lights stay off,

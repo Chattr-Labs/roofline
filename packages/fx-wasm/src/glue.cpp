@@ -1,7 +1,7 @@
 // Host glue for WLED's effect engine: globals WLED expects, a capturing "bus", an in-memory
 // filesystem for custom palettes, and a small C API for JavaScript (or native tests).
 //
-// Module interface (HANDOFF section 12): init(ledCount), configure segments with the same
+// Module interface (docs/architecture.md, WebAssembly effect previews): init(ledCount), configure segments with the same
 // values the look compiler sends to WLED, tick(ms) -> RGB bytes.
 
 #include "wled.h"

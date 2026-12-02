@@ -1,6 +1,6 @@
 // A rough stand-in for WLED's effects: the right colors with plausible motion. Used by the
 // mock controller and by the in-browser preview until the WebAssembly build of WLED's real
-// effect code exists (HANDOFF section 12). Both feed the same "RGB bytes per frame" renderer.
+// effect code exists (docs/architecture.md, WebAssembly effect previews). Both feed the same "RGB bytes per frame" renderer.
 
 import { samplePalette } from './palette.ts';
 import type { PaletteStop, RGB } from './types.ts';

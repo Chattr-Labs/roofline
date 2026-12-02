@@ -1,4 +1,4 @@
-// Map review (design/MapReview.dc.html): scanned pixels on the house photo, unseen-pixel
+// Map review: scanned pixels on the house photo, unseen-pixel
 // warning, nudging points and naming sections. Also the plain "Map" page when no scan is pending.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';

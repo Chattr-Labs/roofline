@@ -1,8 +1,9 @@
 # Contributing to Roofline
 
 Thanks for helping. Roofline is a companion app for WLED: WLED stays unmodified on the
-controller, Roofline sends it complete state. [HANDOFF.md](HANDOFF.md) explains why and
-holds the design decisions; the mockups in `design/` are the UI spec.
+controller, Roofline sends it complete state. [docs/architecture.md](docs/architecture.md)
+explains why and how the parts fit together; [docs/wled.md](docs/wled.md) has the WLED API details
+and what has been verified on a real controller.
 
 ## Getting set up
 
@@ -32,7 +33,7 @@ All three run in CI. Keep commits small, one concern each.
 
 ## Ground rules
 
-These come from HANDOFF.md section 14 and are what keep Roofline reliable:
+These are what keep Roofline reliable:
 
 - **Do not modify WLED** or require a custom build of it. `packages/fx-wasm` compiles WLED's
   sources unmodified; fixes there belong in shims (`packages/fx-wasm/shim`) or upstream.
@@ -47,7 +48,7 @@ These come from HANDOFF.md section 14 and are what keep Roofline reliable:
   The UI may assume two for now.
 - **Respect the brightness cap.** Scan patterns and tests must stay under it.
 - When something about WLED's API turns out different on a real controller, update
-  HANDOFF.md section 6.
+  [docs/wled.md](docs/wled.md).
 
 ## Code layout and conventions
 

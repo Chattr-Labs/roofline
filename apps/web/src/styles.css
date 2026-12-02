@@ -1,4 +1,4 @@
-/* Design tokens from HANDOFF section 3. */
+/* Design tokens: colors, fonts (Inter body, Space Grotesk headings), radii, 44 px touch targets. */
 :root {
   --bg: #0f1216;
   --panel: #171b21;

@@ -1,6 +1,6 @@
 // look + rooflines -> one complete WLED /json/state payload.
 //
-// Rules (HANDOFF section 6):
+// Rules (docs/wled.md):
 // - Every apply carries every roofline's full segment config: bounds, effect, every slider,
 //   every option, grouping/spacing/offset, palette, all three color slots, on, bri, sel.
 //   Nothing is inherited.
