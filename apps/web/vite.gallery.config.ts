@@ -7,6 +7,8 @@ import { resolve } from 'node:path';
 export default defineConfig({
   plugins: [react()],
   base: process.env.GALLERY_BASE ?? './',
+  // Same as vite.config.ts: add names with DEV_ALLOWED_HOSTS=a,b
+  server: { allowedHosts: ['.local', '.ts.net', ...(process.env.DEV_ALLOWED_HOSTS?.split(',').filter(Boolean) ?? [])] },
   build: {
     outDir: 'dist-gallery',
     emptyOutDir: true,
