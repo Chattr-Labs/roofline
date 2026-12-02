@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router';
 import {
   EFFECT_COLOR_KINDS,
   EFFECT_GROUPS,
-  colorSlotLabel,
+  effectUsesPalette,
+  slotLabel,
   defaultSegmentLook,
   effectColorKind,
   paletteCss,
@@ -76,7 +77,7 @@ function segmentLine(seg: SegmentLook, ctx: PreviewContext): string {
   if (!seg.on) return 'Off';
   const meta = metaFor(ctx, seg.fx);
   const kind = effectColorKind(meta);
-  const colors = kind === 'own' ? 'own colors' : meta.usesPalette ? sourceName(seg, ctx) : 'your colors';
+  const colors = kind === 'own' ? 'own colors' : effectUsesPalette(meta) ? sourceName(seg, ctx) : 'your colors';
   return `${meta.name} · ${colors}`;
 }
 
@@ -679,7 +680,8 @@ function ColorsPanel({ seg, ctx, onChange }: { seg: SegmentLook; ctx: PreviewCon
   const [newPalette, setNewPalette] = useState(false);
   const [browse, setBrowse] = useState(false);
   const { favorites } = useFavoritePalettes();
-  const usingPalette = meta.usesPalette && seg.source.kind !== 'colors';
+  const usesPalette = effectUsesPalette(meta);
+  const usingPalette = usesPalette && seg.source.kind !== 'colors';
   const slots = visibleColorSlots(meta, usingPalette);
   const palName = sourceName(seg, ctx);
   const ownColorsCss = segmentSwatch({ ...seg, source: { kind: 'colors' } }, { ...ctx, effects: [] });
@@ -692,8 +694,8 @@ function ColorsPanel({ seg, ctx, onChange }: { seg: SegmentLook; ctx: PreviewCon
   const isOn = (s: SegmentLook['source']) => JSON.stringify(s) === JSON.stringify(seg.source);
   const describe = (i: number, label: string) => {
     if (usingPalette && i === 1 && label === 'Background') return `Lights between ${palName}'s colors. Black leaves them off.`;
-    if (usingPalette) return `Used by ${meta.name} on top of the palette.`;
-    if (meta.usesPalette) return 'Part of the palette made from your colors.';
+    if (usingPalette) return `${meta.name} draws this along with ${palName}.`;
+    if (usesPalette) return 'Part of the palette made from your colors.';
     return `Used by ${meta.name}.`;
   };
 
@@ -710,7 +712,7 @@ function ColorsPanel({ seg, ctx, onChange }: { seg: SegmentLook; ctx: PreviewCon
         <p className="le-note">{meta.name} makes its own colors. There is no palette or color to pick.</p>
       ) : (
         <>
-          {meta.usesPalette ? (
+          {usesPalette ? (
             <>
               <span className="label" id="le-pal-label">
                 Palette
@@ -768,11 +770,15 @@ function ColorsPanel({ seg, ctx, onChange }: { seg: SegmentLook; ctx: PreviewCon
           ) : (
             <p className="le-note">{meta.name} doesn't use a palette. It shows the colors below.</p>
           )}
-          {usingPalette && meta.colors[0] && !slots.includes(0) && <p className="hint">No foreground color needed: {palName} supplies the lit colors.</p>}
+          {usingPalette && (slots.length === 0 ? (
+            <p className="hint">No colors to pick: {palName} supplies all of them.</p>
+          ) : (
+            !slots.includes(0) && <p className="hint">No foreground color needed: {palName} supplies the lit colors.</p>
+          ))}
           {slots.length > 0 && (
             <div className="le-slots">
               {slots.map((i) => {
-                const label = colorSlotLabel(meta.colors[i]!);
+                const label = slotLabel(meta, i);
                 return (
                   <label key={i} className="le-slot">
                     <ColorInput label={label} value={seg.colors[i]} onChange={(c) => onChange({ colors: seg.colors.map((x, j) => (j === i ? c : x)) as [RGB, RGB, RGB] })} />

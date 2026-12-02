@@ -1,11 +1,15 @@
 // Where an effect's colors come from, and which of its three color slots are worth showing.
-// Worked out from WLED's own effect metadata (/json/fxdata), so it holds for every effect.
+// WLED's metadata (/json/fxdata) can't say: Chase, for one, labels all three slots, then fills
+// its background from the palette and draws the dots in the foreground color. So the answer is
+// measured by running WLED's code (EFFECT_COLOR_USE), with the metadata as a fallback for
+// effects that aren't in the table (another firmware release).
 
 import type { EffectMeta } from './wled.ts';
+import { EFFECT_COLOR_USE, type EffectColorUse } from './effect-colors.ts';
 
 /**
  * - `palette`: colors come only from the palette.
- * - `palette-colors`: the palette, plus a background or extra color the look sets.
+ * - `palette-colors`: the palette, plus one or more colors the look sets.
  * - `colors`: no palette; the colors the look picks.
  * - `own`: makes its own colors; nothing to pick.
  */
@@ -13,34 +17,49 @@ export type EffectColorKind = 'palette' | 'palette-colors' | 'colors' | 'own';
 
 export const EFFECT_COLOR_KINDS: Array<{ kind: EffectColorKind; label: string; hint: string }> = [
   { kind: 'palette', label: 'Palette', hint: 'Colors come only from the palette' },
-  { kind: 'palette-colors', label: 'Palette + colors', hint: 'The palette, plus a background or extra color you set' },
+  { kind: 'palette-colors', label: 'Palette + colors', hint: 'The palette, plus colors you set' },
   { kind: 'colors', label: 'Your colors', hint: 'Ignores palettes and uses the colors you pick' },
   { kind: 'own', label: 'Own colors', hint: 'Makes its own colors; nothing to pick' },
 ];
 
 const DEFAULT_COLOR_LABELS = ['Foreground', 'Background', 'Third color'];
 
-/**
- * Color slots the effect paints even with a palette. A palette replaces the foreground
- * (slot 0) unless the effect names that slot itself ("Fg", "1", "Bg"...).
- */
-export function slotsWithPalette(meta: EffectMeta): number[] {
-  return [0, 1, 2].filter((i) => !!meta.colors[i] && (i > 0 || meta.colors[0] !== DEFAULT_COLOR_LABELS[0]));
+/** Measured color use, or a guess from the metadata for effects that weren't measured. */
+export function effectColorUse(meta: EffectMeta): EffectColorUse {
+  const measured = EFFECT_COLOR_USE[meta.name];
+  if (measured) return measured;
+  const labeled = [0, 1, 2].filter((i) => !!meta.colors[i]);
+  // Guess: a palette replaces the foreground unless the effect names that slot itself.
+  const withPalette = labeled.filter((i) => i > 0 || meta.colors[0] !== DEFAULT_COLOR_LABELS[0]);
+  return { palette: meta.usesPalette, withPalette, withColors: labeled };
+}
+
+/** Whether picking a palette changes the effect. */
+export function effectUsesPalette(meta: EffectMeta): boolean {
+  return effectColorUse(meta).palette;
 }
 
 export function effectColorKind(meta: EffectMeta): EffectColorKind {
-  if (meta.usesPalette) return slotsWithPalette(meta).length ? 'palette-colors' : 'palette';
-  return meta.colors.some(Boolean) ? 'colors' : 'own';
+  const u = effectColorUse(meta);
+  if (u.palette) return u.withPalette.length ? 'palette-colors' : 'palette';
+  return u.withColors.length || meta.colors.some(Boolean) ? 'colors' : 'own';
 }
 
 /**
  * Slots to show in the look editor. `usingPalette` is true when the look picks a palette
- * (not "just my colors"); then the slots the palette replaces are left out.
+ * (not "just my colors"); then only the slots the effect still paints are shown.
  */
 export function visibleColorSlots(meta: EffectMeta, usingPalette: boolean): number[] {
-  const all = [0, 1, 2].filter((i) => !!meta.colors[i]);
-  if (!meta.usesPalette || !usingPalette) return all;
-  return slotsWithPalette(meta);
+  const u = effectColorUse(meta);
+  if (u.palette && usingPalette) return u.withPalette;
+  // "Just my colors" (or no palette): anything measured, plus slots WLED labels, which some
+  // effects only reach in a rare phase or with an option on.
+  return [0, 1, 2].filter((i) => u.withColors.includes(i) || !!meta.colors[i]);
+}
+
+/** A slot's name in words, with WLED's default name when the effect doesn't label it. */
+export function slotLabel(meta: EffectMeta, i: number): string {
+  return colorSlotLabel(meta.colors[i] ?? DEFAULT_COLOR_LABELS[i]);
 }
 
 const SHORT_LABELS: Record<string, string> = {
