@@ -25,7 +25,7 @@ import { LiveHouse, Segmented, favoritesFirst, useFavoritePalettes, useFavorites
 import { ColorInput, PaletteEditor } from '../components/PaletteEditor.tsx';
 import { BrowsePalettes } from '../components/BrowsePalettes.tsx';
 import { lookSegments, segmentStops, segmentSwatch, type PreviewContext } from '../lib/preview.ts';
-import { cardSegment, fxPreview } from '../lib/fxPreview.ts';
+import { CARD_LEDS, cardSegment, fxPreview } from '../lib/fxPreview.ts';
 
 type Target = { kind: 'roofline'; id: string } | { kind: 'section'; id: string };
 
@@ -33,7 +33,6 @@ const DOTS = ['#6cb6ff', '#c79bff', '#5bd68a', '#ff9f6b'];
 const SECTION_DOT = '#f5b544';
 const ROWS = 6;
 const MAX_COLS = 4;
-const CARD_LEDS = 48;
 const CLOSE_UP = 40;
 const KIND_CLASS: Record<EffectColorKind, string> = { palette: 'pal', 'palette-colors': 'palc', colors: 'col', own: 'own' };
 const kindLabel = (k: EffectColorKind) => EFFECT_COLOR_KINDS.find((x) => x.kind === k)!.label;

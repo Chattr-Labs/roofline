@@ -1,11 +1,24 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { paletteCss, resolveLookSegment, type Palette } from '@roofline/shared';
+import { paletteCss, resolveLookSegment, simulateSegment, type Look, type Palette, type Roofline } from '@roofline/shared';
 import { useSnap } from '../store.tsx';
-import { SubTabs, useFavoritePalettes, usePreviewCtx } from '../components/common.tsx';
+import { SubTabs, useFavoritePalettes, useFxSlot, usePreviewCtx } from '../components/common.tsx';
 import { PaletteEditor } from '../components/PaletteEditor.tsx';
 import { BrowsePalettes } from '../components/BrowsePalettes.tsx';
-import { lookSummary, segmentSwatch } from '../lib/preview.ts';
+import { lookSegments, lookSummary, segmentStops, segmentSwatch } from '../lib/preview.ts';
+import { CARD_LEDS, cardSegment, fxPreview } from '../lib/fxPreview.ts';
+
+const ANIMATE_KEY = 'roofline-animate-looks';
+
+/** Whether look cards animate (this device only). */
+function useAnimateLooks() {
+  const [on, setOn] = useState(() => localStorage.getItem(ANIMATE_KEY) === '1');
+  const set = (v: boolean) => {
+    setOn(v);
+    localStorage.setItem(ANIMATE_KEY, v ? '1' : '0');
+  };
+  return [on, set] as const;
+}
 
 /** Looks and palettes. A look opens in its own editor page (LookEditor). */
 export function Looks() {
@@ -15,6 +28,7 @@ export function Looks() {
   const { favorites, toggle } = useFavoritePalettes();
   const [paletteEdit, setPaletteEdit] = useState<Palette | 'new' | null>(null);
   const [browse, setBrowse] = useState(false);
+  const [animate, setAnimate] = useAnimateLooks();
   const ordered = [...snap.rooflines].sort((a, b) => a.order - b.order);
   const starred = favorites.map((id) => ctx.builtins.find((b) => b.id === id)).filter((b) => !!b?.stops);
 
@@ -34,16 +48,26 @@ export function Looks() {
         <section className="stack" style={{ gap: 14 }}>
           <div className="row between">
             <h1>Looks</h1>
-            <button className="btn sm primary" onClick={() => navigate('/looks/new')}>
-              New look
-            </button>
+            <div className="row" style={{ gap: 16 }}>
+              <label className="row label" style={{ gap: 6, cursor: 'pointer' }}>
+                <input type="checkbox" checked={animate} onChange={(e) => setAnimate(e.target.checked)} />
+                Animate
+              </label>
+              <button className="btn sm primary" onClick={() => navigate('/looks/new')}>
+                New look
+              </button>
+            </div>
           </div>
           <div className="look-grid">
             {snap.looks.map((l) => (
               <button key={l.id} className="look-card" onClick={() => navigate(`/looks/${l.id}`)}>
-                {ordered.map((r) => (
-                  <span key={r.id} className="swatch bar" style={{ background: segmentSwatch(resolveLookSegment(l, r.id, snap.rooflines), ctx) }} />
-                ))}
+                {animate ? (
+                  <AnimatedBars look={l} ordered={ordered} />
+                ) : (
+                  ordered.map((r) => (
+                    <span key={r.id} className="swatch bar" style={{ background: segmentSwatch(resolveLookSegment(l, r.id, snap.rooflines), ctx) }} />
+                  ))
+                )}
                 <span className="strong">{l.name}</span>
                 <span className="label">{lookSummary(l, snap.rooflines, ctx)}</span>
               </button>
@@ -102,5 +126,94 @@ export function Looks() {
       {paletteEdit && <PaletteEditor palette={paletteEdit === 'new' ? null : paletteEdit} onClose={() => setPaletteEdit(null)} />}
       {browse && <BrowsePalettes builtins={ctx.builtins} onClose={() => setBrowse(false)} />}
     </div>
+  );
+}
+
+/**
+ * One bar per roofline, running WLED's real effects on the same short strip as the effect cards
+ * in the look editor, so a look reads here the way it did when its effect was picked. (At a
+ * roofline's real length, hundreds of LEDs squeezed into a small bar, most effects look nothing
+ * like their card.) A card only takes room on the shared preview strip while it is on screen
+ * (WLED allows 32 segments in all); a card that does not fit runs the approximation instead.
+ */
+function AnimatedBars({ look, ordered }: { look: Look; ordered: Roofline[] }) {
+  const snap = useSnap();
+  const ctx = usePreviewCtx();
+  const wrap = useRef<HTMLSpanElement>(null);
+  const canvases = useRef(new Map<string, HTMLCanvasElement>());
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  const segments = useMemo(() => lookSegments(look, snap.rooflines), [look, snap.rooflines]);
+  const lit = ordered.filter((r) => segments[r.id]?.on);
+  const slot = useFxSlot(visible ? lit.length * CARD_LEDS : 0);
+  useEffect(() => fxPreview.setPalettes(snap.palettes), [snap.palettes, slot.ready]);
+  useEffect(() => {
+    if (!slot.id) return;
+    fxPreview.setSegments(
+      slot.id,
+      lit.map((r, i) => ({ ...cardSegment(CARD_LEDS, segments[r.id]!, snap.palettes), start: i * CARD_LEDS, stop: (i + 1) * CARD_LEDS })),
+    );
+  });
+
+  const state = useRef({ segments, lit, ctx, slot: slot.id });
+  state.current = { segments, lit, ctx, slot: slot.id };
+  useEffect(() => {
+    if (!visible) return;
+    let raf = 0;
+    const buf = new Uint8Array(CARD_LEDS * 3);
+    const draw = (now: number) => {
+      raf = requestAnimationFrame(draw);
+      const st = state.current;
+      const wasm = st.slot ? fxPreview.read(st.slot, now) : null;
+      st.lit.forEach((r, idx) => {
+        const c = canvases.current.get(r.id);
+        if (!c) return;
+        let px: Uint8Array;
+        if (wasm) px = wasm.subarray(idx * CARD_LEDS * 3, (idx + 1) * CARD_LEDS * 3);
+        else {
+          const seg = st.segments[r.id]!;
+          simulateSegment({ fx: seg.fx, sx: seg.sx, ix: seg.ix, colors: seg.colors, stops: segmentStops(seg, st.ctx), bri: 1, on: true }, CARD_LEDS, now / 1000, buf, 0);
+          px = buf;
+        }
+        const g = c.getContext('2d')!;
+        const w = c.width / CARD_LEDS;
+        g.fillStyle = '#000';
+        g.fillRect(0, 0, c.width, c.height);
+        for (let i = 0; i < CARD_LEDS; i++) {
+          g.fillStyle = `rgb(${px[i * 3]},${px[i * 3 + 1]},${px[i * 3 + 2]})`;
+          g.fillRect(Math.round(i * w), 0, Math.ceil(w) - 1, c.height);
+        }
+      });
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [visible]);
+
+  return (
+    <span ref={wrap} className="stack" style={{ gap: 10 }}>
+      {ordered.map((r) =>
+        segments[r.id]?.on ? (
+          <canvas
+            key={r.id}
+            className="swatch bar"
+            width={240}
+            height={12}
+            aria-hidden="true"
+            ref={(c) => {
+              if (c) canvases.current.set(r.id, c);
+              else canvases.current.delete(r.id);
+            }}
+          />
+        ) : (
+          <span key={r.id} className="swatch bar" style={{ background: segmentSwatch(segments[r.id], ctx) }} />
+        ),
+      )}
+    </span>
   );
 }
