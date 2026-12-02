@@ -49,8 +49,10 @@ export const DEFAULT_SETTINGS: Settings = {
   brightnessCap: 255,
   transition: 0.7,
   scanBrightness: 40,
-  // A starter set; the owner stars their own on the Effects screen.
+  // A starter set; the owner stars their own in the look editor.
   favoriteEffects: [0, 2, 3, 17, 20, 28, 65, 76, 80],
+  // A starter set of WLED palettes (Jul, C9, C9 New, Fire, Icefire); the owner stars their own.
+  favoritePalettes: [31, 48, 53, 35, 36],
 };
 
 export const DEFAULT_RUNTIME: Runtime = {

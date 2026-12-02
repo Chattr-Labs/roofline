@@ -31,6 +31,7 @@ const settings: Settings = {
   transition: 0.7,
   scanBrightness: 40,
   favoriteEffects: [],
+  favoritePalettes: [],
 };
 // Fixed 17:00 local sunset keeps tests independent of suncalc.
 const sunset = (noon: Date) => new Date(noon.getTime() + 5 * 3600_000);
