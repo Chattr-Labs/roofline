@@ -65,6 +65,26 @@ SQLite, one file in `DATA_DIR`. Nested config is stored as JSON columns.
 Rooflines are contiguous LED ranges defined in the app. The app writes them to WLED as segments on
 every apply; it never trusts the segments it finds there.
 
+## Password (optional)
+
+Off unless `ROOFLINE_PASSWORD` (or `ROOFLINE_PASSWORD_FILE`) is set (`apps/server/src/auth.ts`).
+Then everything under `/api`, including the WebSocket, needs a session cookie, except
+`/api/health`, `/api/auth`, `/api/login` and `/api/logout`. The web app's files stay public: they
+hold no data, and the app shows a sign-in page until `/api/auth` says the browser is signed in.
+
+- The cookie is `v1.<expiry>.<HMAC>`, HttpOnly and SameSite=Lax (Secure over HTTPS), valid for a
+  year. The HMAC key comes from a random per-install secret (`authSecret` in `kv`, so sessions
+  survive restarts) and the password, so changing the password signs every device out.
+- Sessions are stateless: "Sign out" clears that browser's cookie only.
+- Ten wrong passwords from one address in 15 minutes lock that address out for the rest of the
+  window. Behind a reverse proxy every visitor shares the proxy's address, so set `TRUST_PROXY`
+  (Fastify's `trustProxy`: a hop count or the proxies' addresses, never `true`) to count visitors
+  separately; otherwise ten wrong tries from anyone lock everyone out for that window.
+- Addresses can be faked or rotated, so past 50 wrong passwords in the window from anywhere,
+  sign-in slows to one attempt per second overall (attempts in between get 429 without being
+  checked). A correct password still gets in. At most 10,000 addresses are tracked.
+- Home Assistant uses MQTT, so it is unaffected.
+
 ## House preview
 
 - Canvas 2D over the house photo. Each LED is a small radial glow drawn with additive blending at its

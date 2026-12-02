@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Roofline, Settings } from '@roofline/shared';
 import { useSnap, useStore } from '../store.tsx';
 import { Field } from '../components/common.tsx';
+import { useAuth } from '../auth.tsx';
 import { ROOFLINE_MAP_COLORS } from '../components/House.tsx';
 
 export function Setup() {
@@ -126,6 +127,7 @@ export function Setup() {
           </div>
           <p className="hint">Set MQTT_URL (for example mqtt://user:password@homeassistant.local:1883) and Home Assistant finds Roofline by itself: one light for the house and one per roofline, a list of looks, a switch to follow the schedule, and the current look.</p>
         </section>
+        <PasswordPanel />
       </aside>
     </div>
   );
@@ -192,6 +194,25 @@ function SettingsPanel({ settings }: { settings: Settings }) {
           Save
         </button>
       </div>
+    </section>
+  );
+}
+
+function PasswordPanel() {
+  const { required, signOut } = useAuth();
+  return (
+    <section className="panel">
+      <h3>Password</h3>
+      {required ? (
+        <>
+          <p className="hint">This Roofline asks for a password (ROOFLINE_PASSWORD). Each device stays signed in for a year, or until the password changes.</p>
+          <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={signOut}>
+            Sign out on this device
+          </button>
+        </>
+      ) : (
+        <p className="hint">Anyone who can reach this page can use it. To ask for a password, set ROOFLINE_PASSWORD when starting the server.</p>
+      )}
     </section>
   );
 }
